@@ -56,7 +56,9 @@ const config: ForgeConfig = {
       path.join(directory, 'resources', 'backend'),
       path.join(directory, 'resources', 'runtime'),
       path.join(directory, 'resources', 'cli'),
-      path.join(directory, 'assets', 'icon.png')
+      path.join(directory, 'assets', 'icon.png'),
+      path.join(directory, 'assets', 'trayTemplate.png'),
+      path.join(directory, 'assets', 'trayTemplate@2x.png')
     ]
   },
   makers: [

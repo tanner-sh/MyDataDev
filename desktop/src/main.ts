@@ -65,9 +65,24 @@ const shouldStart = !started && app.requestSingleInstanceLock();
 if (!shouldStart) app.quit();
 
 function iconPath() {
+  return assetPath('icon.png');
+}
+
+function assetPath(name: string) {
   return app.isPackaged
-    ? path.join(process.resourcesPath, 'icon.png')
-    : path.join(app.getAppPath(), 'assets', 'icon.png');
+    ? path.join(process.resourcesPath, name)
+    : path.join(app.getAppPath(), 'assets', name);
+}
+
+// macOS 菜单栏使用单色模板图（文件名以 Template 结尾，Electron 会自动加载 @2x 并标记为模板）；
+// 带实心底色的应用图标被当作模板图时只会显示成白色方块。Windows/Linux 仍用彩色图标。
+function createTrayImage() {
+  if (process.platform === 'darwin') {
+    const image = nativeImage.createFromPath(assetPath('trayTemplate.png'));
+    image.setTemplateImage(true);
+    return image;
+  }
+  return nativeImage.createFromPath(iconPath()).resize({ width: 16, height: 16 });
 }
 
 function showWindow() {
@@ -113,9 +128,7 @@ function createWindow() {
 function createTray() {
   if (smokeTest) return;
   try {
-    const image = nativeImage.createFromPath(iconPath()).resize({ width: 18, height: 18 });
-    if (process.platform === 'darwin') image.setTemplateImage(true);
-    tray = new Tray(image);
+    tray = new Tray(createTrayImage());
     tray.setToolTip(`${PRODUCT_NAME} · MCP http://localhost:${UI_PORT}/mcp`);
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: '显示 MyDataDev', click: showWindow },
