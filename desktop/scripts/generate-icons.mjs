@@ -11,8 +11,17 @@ const source = path.resolve(desktopDirectory, '..', 'frontend', 'public', 'favic
 const assets = path.join(desktopDirectory, 'assets');
 const iconset = path.join(assets, 'MyDataDev.iconset');
 
+// macOS 菜单栏托盘图标必须是模板图：只用 alpha 通道描形，系统按明暗模式自动着色。
+// 不能直接拿带实心圆角底的应用图标做模板图，否则只会显示成一个白色方块。
+const trayTemplateSvg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="10 10 44 44">
+  <ellipse cx="32" cy="20" rx="17" ry="7" fill="none" stroke="#000" stroke-width="4"/>
+  <path d="M15 20v12c0 3.9 7.6 7 17 7s17-3.1 17-7V20M15 32v12c0 3.9 7.6 7 17 7s17-3.1 17-7V32" fill="none" stroke="#000" stroke-width="4" stroke-linecap="round"/>
+</svg>`);
+
 await mkdir(assets, { recursive: true });
 await sharp(source).resize(1024, 1024).png().toFile(path.join(assets, 'icon.png'));
+await sharp(trayTemplateSvg, { density: 288 }).resize(16, 16).png().toFile(path.join(assets, 'trayTemplate.png'));
+await sharp(trayTemplateSvg, { density: 288 }).resize(32, 32).png().toFile(path.join(assets, 'trayTemplate@2x.png'));
 
 const icoSizes = [16, 24, 32, 48, 64, 128, 256].map(async (size) =>
   await sharp(source).resize(size, size).png().toBuffer()
