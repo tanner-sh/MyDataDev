@@ -6,6 +6,21 @@
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-16
+
+### 变更
+
+- 优化 MCP 服务端日志分级：调用方执行 SQL 触发的普通错误降至 `DEBUG`，超时默认仅记录 `WARN` 摘要并将堆栈记入 `DEBUG`；保留连接异常、服务端生成 SQL 错误与内部故障的完整堆栈，并将 `io.modelcontextprotocol.server.McpAsyncServer` 默认日志级别设为 `WARN`，减少客户端初始化日志噪音。
+
+### 修复
+
+- 修复 macOS 菜单栏托盘图标显示为白色方块的问题：新增透明底单色模板图 `trayTemplate.png` / `trayTemplate@2x.png` 随系统明暗模式自动着色，Windows 与 Linux 继续使用彩色应用图标。
+
+### 升级注意
+
+- 从 1.0.1 升级无元数据库 schema 变更，可直接沿用现有数据目录、主密钥与 CLI profile。
+- 如需排查 MCP 调用方 SQL 失败堆栈或客户端初始化日志，可按需将 `com.example.dbadmin.mcp.McpToolErrors` 调至 `DEBUG` 或将 `io.modelcontextprotocol.server.McpAsyncServer` 调至 `INFO`。
+
 ## [1.0.1] - 2026-11-27
 
 ### 新增
