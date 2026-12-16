@@ -1,5 +1,10 @@
 package com.example.dbadmin.mcp;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.slf4j.LoggerFactory;
 import com.example.dbadmin.api.ApiProblemException;
 import com.example.dbadmin.audit.AuditRequestContext;
 import org.junit.jupiter.api.AfterEach;
@@ -15,6 +20,47 @@ import static org.assertj.core.api.Assertions.assertThat;
 class McpToolErrorsTest {
     @AfterEach
     void clearRequestContext() { AuditRequestContext.clear(); }
+
+    @Test
+    void logsCallerSqlOnlyAtDebugAndKeepsDiagnosticsForOperationalFailures() {
+        Logger logger = (Logger) LoggerFactory.getLogger(McpToolErrors.class);
+        Level previous = logger.getLevel();
+        var events = new ListAppender<ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            logger.setLevel(Level.INFO);
+            AuditRequestContext.set(new AuditRequestContext(null, null, null, "probe-log"));
+            var invalid = new SQLException("ORA-00904: BEGIN_DATE", "42000", 904);
+            var query = McpToolErrors.translate(invalid, McpToolErrors.Channel.QUERY, 30);
+            assertThat(query).hasMessageContaining("ORA-00904").hasMessageContaining("[requestId=probe-log]");
+            McpToolErrors.translate(new SQLException("duplicate", "23000"), McpToolErrors.Channel.EXECUTE, 60);
+            McpToolErrors.translate(new SQLException("cancel", "HY008"), McpToolErrors.Channel.QUERY, 30);
+            assertThat(events.list).isEmpty();
+
+            McpToolErrors.translate(new SQLTimeoutException("driver detail"), McpToolErrors.Channel.QUERY, 30);
+            assertThat(events.list).singleElement().satisfies(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                assertThat(event.getFormattedMessage()).contains("probe-log", "SQL_TIMEOUT", "timeoutSeconds=30")
+                        .doesNotContain("driver detail");
+                assertThat(event.getThrowableProxy()).isNull();
+            });
+
+            events.list.clear();
+            McpToolErrors.translate(invalid, McpToolErrors.Channel.OTHER, 0);
+            McpToolErrors.translate(new SQLException("closed", "08003"), McpToolErrors.Channel.QUERY, 30);
+            McpToolErrors.translate(new RuntimeException("unexpected"), McpToolErrors.Channel.QUERY, 30);
+            logger.setLevel(Level.DEBUG);
+            McpToolErrors.translate(invalid, McpToolErrors.Channel.QUERY, 30);
+            assertThat(events.list).extracting(ILoggingEvent::getLevel)
+                    .containsExactly(Level.WARN, Level.WARN, Level.ERROR, Level.DEBUG);
+            assertThat(events.list).allSatisfy(event -> assertThat(event.getThrowableProxy()).isNotNull());
+        } finally {
+            logger.setLevel(previous);
+            logger.detachAppender(events);
+            events.stop();
+        }
+    }
 
     @Test
     void keepsTheProblemCodeAndTellsTheAgentWhatToSend() {

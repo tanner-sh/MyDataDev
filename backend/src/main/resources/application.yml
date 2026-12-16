@@ -5,6 +5,11 @@ server:
     min-response-size: 2048
     mime-types: application/json,application/xml,text/html,text/plain,text/css,text/javascript,application/javascript
 
+logging:
+  level:
+    # SDK 每次客户端初始化都会以 INFO 打印完整能力列表。
+    io.modelcontextprotocol.server.McpAsyncServer: WARN
+
 spring:
   autoconfigure:
     exclude: org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration

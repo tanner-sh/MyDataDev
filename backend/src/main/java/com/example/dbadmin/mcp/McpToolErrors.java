@@ -71,9 +71,20 @@ final class McpToolErrors {
         }
         var context = AuditRequestContext.current();
         String requestId = context == null ? null : context.requestId();
-        if ("CONNECTION_UNAVAILABLE".equals(code) || SQL_TIMEOUT.equals(code) || "SQL_ERROR".equals(code) || "INTERNAL_ERROR".equals(code)) {
-            // 工具只显示一段错误文本；服务端保留含 suppressed 收尾异常的根堆栈，按同一 ID 关联审计连接与工具名。
-            log.warn("MCP 工具失败 requestId={} channel={} code={}", requestId, channel, code, error);
+        // 调用方提交的 SQL 可以反复试错。元数据、表浏览等工具由服务端生成 SQL，仍需保留故障现场。
+        String summary = "MCP 工具失败 requestId={} channel={} code={}";
+        switch (code) {
+            case "INTERNAL_ERROR" -> log.error(summary, requestId, channel, code, error);
+            case "CONNECTION_UNAVAILABLE" -> log.warn(summary, requestId, channel, code, error);
+            case SQL_TIMEOUT -> {
+                log.warn(summary + " timeoutSeconds={}", requestId, channel, code, timeoutSeconds);
+                log.debug("MCP 超时详情 requestId={}", requestId, error);
+            }
+            case "SQL_ERROR" -> {
+                if (channel == Channel.OTHER) log.warn(summary, requestId, channel, code, error);
+                else log.debug(summary, requestId, channel, code, error);
+            }
+            default -> log.debug(summary, requestId, channel, code, error);
         }
         String correlation = requestId == null ? "" : " [requestId=" + requestId + "]";
         McpToolException translated = new McpToolException(code, "[" + code + "] " + message + correlation);
