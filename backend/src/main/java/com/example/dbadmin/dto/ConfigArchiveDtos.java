@@ -84,6 +84,7 @@ public final class ConfigArchiveDtos {
             String keyHash,
             boolean enabled,
             boolean allowProduction,
+            boolean allowConnectionManagement,
             List<ArchivedMcpGrant> grants
     ) {
     }

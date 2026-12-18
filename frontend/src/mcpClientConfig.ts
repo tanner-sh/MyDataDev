@@ -241,18 +241,18 @@ export function buildMcpClientGuides(endpoint: string, credential?: string): Mcp
           id: 'global',
           availability: 'supported',
           location: '~/.codex/config.toml',
-          description: 'codex mcp add 默认写入用户配置，所有项目都能用，配一次即可。新手首选。',
+          description: 'codex mcp add 默认写入此处，适用于当前用户的所有项目。',
           recommended: true
         },
         {
           id: 'project',
           availability: 'supported',
           location: '<项目根目录>/.codex/config.toml',
-          description: '仅可信项目加载。需要按项目隔离数据源时使用：每个项目创建独立 MyDataDev Agent，配独立环境变量或静态 Header。'
+          description: '仅可信项目加载。隔离数据源时请使用独立 Agent 和环境变量。'
         }
       ],
       notes: [
-        '先运行下方「第一步：保存 Key」中对应系统的命令（只需一次），再运行「全局配置：使用 CLI 注册」。环境变量方案不会把 Key 写进 config.toml。',
+        '先保存 Key，再运行 CLI 注册。使用环境变量可避免将 Key 写入 config.toml。',
         'bearer_token_env_var 必须填写环境变量名，不能直接填写 Agent API Key。',
         '静态 http_headers 无需设置环境变量，但会把完整 Key 明文写入配置文件；只用于本机私有配置，并确保文件不进入 Git。'
       ],
@@ -283,19 +283,19 @@ export function buildMcpClientGuides(endpoint: string, credential?: string): Mcp
           id: 'global',
           availability: 'supported',
           location: '用户级配置（--scope user）',
-          description: '当前用户的所有项目都能使用，配一次即可；下方带 --scope user 的 CLI 命令属于全局配置。新手首选。',
+          description: '适用于当前用户的所有项目。',
           recommended: true
         },
         {
           id: 'project',
           availability: 'supported',
           location: '<项目根目录>/.mcp.json',
-          description: '随项目共享的配置。需要不同连接白名单时，为项目使用独立 MyDataDev Agent 和环境变量。'
+          description: '随项目共享。隔离数据源时请使用独立 Agent 和环境变量。'
         }
       ],
       notes: [
-        '先运行「第一步：保存 Key」中对应系统的命令（只需一次），再运行「全局配置：CLI」命令。',
-        '只想在某个项目里用：把 .mcp.json 放到项目根目录，首次使用时 Claude Code 会要求确认信任；JSON 里引用的是环境变量，不含真实 Key。'
+        '先保存 Key，再运行 CLI 注册。',
+        '项目配置首次加载时要确认信任。含真实 Key 的文件请勿提交到 Git。'
       ],
       snippets: [
         ...tokenSetupSnippets('claude'),
@@ -352,18 +352,17 @@ export function buildMcpClientGuides(endpoint: string, credential?: string): Mcp
           id: 'global',
           availability: 'supported',
           location: '~/.cursor/mcp.json',
-          description: '当前用户打开的所有 Cursor 项目都能使用该 MCP，配一次即可。新手首选。',
+          description: '适用于当前用户的所有项目。',
           recommended: true
         },
         {
           id: 'project',
           availability: 'supported',
           location: '<项目根目录>/.cursor/mcp.json',
-          description: '仅当前项目加载；需要按项目限制数据源时，建议配合独立 MyDataDev Agent 使用。'
+          description: '仅当前项目加载。隔离数据源时请使用独立 Agent 和环境变量。'
         }
       ],
       notes: [
-        '项目配置路径为 .cursor/mcp.json；全局路径为 ~/.cursor/mcp.json。',
         credential
           ? '当前配置已写入一次性 Key，请确保文件不进入 Git。'
           : `示例使用 \${env:${MCP_TOKEN_ENV_VAR}}，需要先保存 Key 为用户环境变量。${DESKTOP_ENV_NOTE}`
@@ -383,7 +382,7 @@ export function buildMcpClientGuides(endpoint: string, credential?: string): Mcp
           id: 'global',
           availability: 'supported',
           location: '~/.gemini/settings.json（--scope user）',
-          description: '当前用户的所有项目都能使用，配一次即可；下方 CLI 添加命令属于全局配置。新手首选。',
+          description: '适用于当前用户的所有项目。',
           recommended: true
         },
         {
@@ -394,9 +393,8 @@ export function buildMcpClientGuides(endpoint: string, credential?: string): Mcp
         }
       ],
       notes: [
-        '先运行「第一步：保存 Key」中对应系统的命令（只需一次），再运行「全局配置：CLI」命令。',
-        'CLI 添加命令会把展开后的 Header 写入配置；不要把包含真实 Key 的项目配置提交到 Git。',
-        '用户配置位于 ~/.gemini/settings.json，项目配置位于 .gemini/settings.json。'
+        '先保存 Key，再运行 CLI 注册。',
+        'CLI 添加命令会把展开后的 Header 写入配置；不要把包含真实 Key 的项目配置提交到 Git。'
       ],
       snippets: [
         ...tokenSetupSnippets('gemini'),
@@ -473,7 +471,7 @@ export function buildMcpClientGuides(endpoint: string, credential?: string): Mcp
       snippets: [
         { id: 'generic-json', title: '通用客户端配置', language: 'json', content: genericMcpConfig(endpoint, credential) }
       ],
-      verify: ['重新加载客户端后确认能列出 8 个 MyDataDev 查询工具。', '先调用 db_list_connections 验证凭据和连接白名单。']
+      verify: ['重新加载客户端后确认能列出 MyDataDev 工具。', '先调用 db_list_connections 验证凭据和连接白名单。']
     }
   ];
 }

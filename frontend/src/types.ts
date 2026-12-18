@@ -641,6 +641,7 @@ export type McpAgent = {
   agentId: string;
   enabled: boolean;
   allowProduction: boolean;
+  allowConnectionManagement: boolean;
   grants: McpAgentGrant[];
   createdAt: string;
   updatedAt: string;

@@ -154,7 +154,7 @@ class McpEndpointIntegrationTest {
     }
 
     @Test
-    void protectsEndpointAndPublishesReadOnlyToolCatalog() throws Exception {
+    void protectsEndpointAndPublishesToolCatalog() throws Exception {
         mvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk());
 
@@ -206,8 +206,8 @@ class McpEndpointIntegrationTest {
                 .contains("db_list_schema_objects")
                 .contains("db_get_schema_object")
                 .contains("\"readOnlyHint\":true")
-                .doesNotContain("db_update")
-                .doesNotContain("db_delete");
+                .contains("db_test_connection", "db_create_connection", "db_update_connection", "db_delete_connection")
+                .doesNotContain("\"db_update\"", "\"db_delete\"");
 
         // 校验实际发布的 schema，避免工具成功返回后又被客户端因 null 拒绝。
         String catalog = toolList.getResponse().getContentAsString();
@@ -223,6 +223,11 @@ class McpEndpointIntegrationTest {
             }
             JsonNode output = tool.path("outputSchema").path("properties");
             switch (tool.path("name").asText()) {
+                case "db_create_connection", "db_update_connection", "db_delete_connection" -> {
+                    assertThat(tool.at("/annotations/readOnlyHint").asBoolean(true)).isFalse();
+                    assertThat(tool.at("/annotations/destructiveHint").asBoolean()).isEqualTo(!tool.path("name").asText().equals("db_create_connection"));
+                    assertThat(output.has("password") || output.has("username") || output.has("jdbcUrl")).isFalse();
+                }
                 case "db_list_namespaces" -> assertNullableString(output.path("currentNamespace"));
                 case "db_search_objects" -> {
                     assertNullableString(output.path("selectedSchema"));

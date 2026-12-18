@@ -105,7 +105,7 @@ public class McpConfigurationService {
                 // 配置文件里的 Agent 没有档位字段，一律按只读导入；要写权限得在界面上显式授予。
                 Map<Long, McpAccessLevel> grants = new LinkedHashMap<>();
                 for (Long connectionId : connectionIds) grants.put(connectionId, McpAccessLevel.READ_ONLY);
-                repository.insertAgent(agentId, keyHash, true, agent.isAllowProduction(), grants);
+                repository.insertAgent(agentId, keyHash, true, agent.isAllowProduction(), false, grants);
             }
         });
         reload();
@@ -178,25 +178,27 @@ public class McpConfigurationService {
     public McpCredentialResponse createAgent(McpAgentCreateRequest request, String actor) {
         String agentId = normalizeAgentId(request.agentId());
         if (snapshot().agents().containsKey(agentId)) throw new IllegalArgumentException("MCP Agent ID 已存在");
-        Map<Long, McpAccessLevel> grants = validateGrants(request.grants(), request.allowProduction());
+        Map<Long, McpAccessLevel> grants = validateGrants(request.grants(), request.allowProduction(), request.allowConnectionManagement());
         String secret = generateSecret();
         String hash = encoder.encode(secret);
-        long id = transactions.execute(status -> repository.insertAgent(agentId, hash, true, request.allowProduction(), grants));
+        long id = transactions.execute(status -> repository.insertAgent(agentId, hash, true, request.allowProduction(), request.allowConnectionManagement(), grants));
         reload();
         Agent agent = requireAgent(id);
         audit.global(actor, "MCP_AGENT_CREATE", "mcp-agent:" + agentId,
-                "connections=" + grants.size() + ";" + grantSummary(grants));
+                "manageConnections=" + request.allowConnectionManagement() + ";connections=" + grants.size() + ";" + grantSummary(grants));
         return new McpCredentialResponse(toResponse(agent), agentId + "." + secret);
     }
 
     public McpAgentResponse updateAgent(long id, McpAgentUpdateRequest request, String actor) {
         Agent existing = requireAgent(id);
-        Map<Long, McpAccessLevel> grants = validateGrants(request.grants(), request.allowProduction());
-        transactions.executeWithoutResult(ignored -> repository.updateAgent(id, request.enabled(), request.allowProduction(), grants));
+        Map<Long, McpAccessLevel> grants = validateGrants(request.grants(), request.allowProduction(),
+                request.allowConnectionManagement() || !request.enabled() || existing.connectionLevels().isEmpty());
+        transactions.executeWithoutResult(ignored -> repository.updateAgent(id, request.enabled(), request.allowProduction(), request.allowConnectionManagement(), grants));
         reload();
         // 档位变化是安全事件，审计里必须能看出改成了什么，而不只是「改了几条连接」。
         audit.global(actor, "MCP_AGENT_UPDATE", "mcp-agent:" + existing.agentId(),
-                "enabled=" + request.enabled() + ";connections=" + grants.size()
+                "enabled=" + request.enabled() + ";manageConnections=" + request.allowConnectionManagement()
+                        + ";previousManageConnections=" + existing.allowConnectionManagement() + ";connections=" + grants.size()
                         + ";" + grantSummary(grants) + ";before=" + grantSummary(existing.connectionLevels()));
         return toResponse(requireAgent(id));
     }
@@ -219,7 +221,7 @@ public class McpConfigurationService {
         return existing.agentId();
     }
 
-    private void reload() {
+    synchronized void reload() {
         Settings settings = repository.findSettings().orElseThrow(() -> new IllegalStateException("MCP 配置不存在"));
         Map<String, Agent> agents = new LinkedHashMap<>();
         for (Agent agent : repository.findAgents()) {
@@ -236,8 +238,10 @@ public class McpConfigurationService {
      * 只会让管理员以为授权生效了。生产连接上的写档位则要求同时开启生产环境访问 —— 这是管理员的
      * 一次显式决定，Agent 自己拿不到。</p>
      */
-    private Map<Long, McpAccessLevel> validateGrants(List<McpAgentGrant> requested, boolean allowProduction) {
-        if (requested == null || requested.isEmpty()) throw new IllegalArgumentException("MCP Agent 至少需要授权一个连接");
+    private Map<Long, McpAccessLevel> validateGrants(List<McpAgentGrant> requested, boolean allowProduction, boolean allowEmpty) {
+        if (requested == null || (requested.isEmpty() && !allowEmpty)) {
+            throw new IllegalArgumentException("请至少授权一个连接，或开启连接管理权限。");
+        }
         Map<Long, ConnectionResponse> available = connections.list().stream()
                 .collect(java.util.stream.Collectors.toMap(ConnectionResponse::id, connection -> connection));
         Map<Long, McpAccessLevel> grants = new LinkedHashMap<>();
@@ -283,7 +287,7 @@ public class McpConfigurationService {
                     .map(entry -> new ArchivedMcpGrant(connectionNames.get(entry.getKey()), entry.getValue().name()))
                     .toList();
             agents.add(new ArchivedMcpAgent(
-                    agent.agentId(), agent.keyHash(), agent.enabled(), agent.allowProduction(), grants));
+                    agent.agentId(), agent.keyHash(), agent.enabled(), agent.allowProduction(), agent.allowConnectionManagement(), grants));
         }
         return new ArchivedMcpConfig(config.settings().enabled(), toLimits(config.settings()), agents);
     }
@@ -372,19 +376,19 @@ public class McpConfigurationService {
                 }
                 grants.putIfAbsent(connectionId, level);
             }
-            if (grants.isEmpty()) {
+            if (grants.isEmpty() && !agent.allowConnectionManagement()) {
                 skipped.add(agentId + "：没有可以挂上的连接授权");
                 continue;
             }
             taken.add(agentId);
-            pending.add(new PendingAgent(agentId, hash, agent.enabled(), agent.allowProduction(), grants));
+            pending.add(new PendingAgent(agentId, hash, agent.enabled(), agent.allowProduction(), agent.allowConnectionManagement(), grants));
         }
 
         Settings applied = settings;
         transactions.executeWithoutResult(ignored -> {
             if (applied != null) repository.updateSettings(applied);
             for (PendingAgent agent : pending) {
-                repository.insertAgent(agent.agentId(), agent.keyHash(), agent.enabled(), agent.allowProduction(), agent.grants());
+                repository.insertAgent(agent.agentId(), agent.keyHash(), agent.enabled(), agent.allowProduction(), agent.allowConnectionManagement(), agent.grants());
             }
         });
         reload();
@@ -396,13 +400,15 @@ public class McpConfigurationService {
             imported.add(agent.agentId());
             // 与新建 Agent 一样写清档位；另注明 Key 沿用归档里的哈希 —— 这个 Agent 的 Key 不是在本机发出的。
             audit.global(actor, "MCP_AGENT_IMPORT", "mcp-agent:" + agent.agentId(),
-                    "connections=" + agent.grants().size() + ";" + grantSummary(agent.grants()) + ";key=archived-hash");
+                    "manageConnections=" + agent.allowConnectionManagement() + ";connections=" + agent.grants().size()
+                            + ";" + grantSummary(agent.grants()) + ";key=archived-hash");
         }
         return new ArchiveMcpImportResult(applied != null, settingsNote, imported, skipped, dropped);
     }
 
     private record PendingAgent(
-            String agentId, String keyHash, boolean enabled, boolean allowProduction, Map<Long, McpAccessLevel> grants
+            String agentId, String keyHash, boolean enabled, boolean allowProduction, boolean allowConnectionManagement,
+            Map<Long, McpAccessLevel> grants
     ) {
     }
 
@@ -520,7 +526,7 @@ public class McpConfigurationService {
                 .map(entry -> new McpAgentGrant(entry.getKey(), entry.getValue().name()))
                 .toList();
         return new McpAgentResponse(
-                agent.id(), agent.agentId(), agent.enabled(), agent.allowProduction(),
+                agent.id(), agent.agentId(), agent.enabled(), agent.allowProduction(), agent.allowConnectionManagement(),
                 grants, agent.createdAt(), agent.updatedAt()
         );
     }

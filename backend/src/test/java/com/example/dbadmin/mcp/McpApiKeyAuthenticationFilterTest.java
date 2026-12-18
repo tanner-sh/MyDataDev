@@ -157,7 +157,7 @@ class McpApiKeyAuthenticationFilterTest {
     private McpRuntimeConfig.Agent agent(long numericId, String id, String secret, long connectionId) {
         return new McpRuntimeConfig.Agent(
                 numericId, id, new BCryptPasswordEncoder(4).encode(secret), true,
-                false, Map.of(connectionId, McpAccessLevel.READ_ONLY), Instant.EPOCH, Instant.EPOCH
+                false, false, Map.of(connectionId, McpAccessLevel.READ_ONLY), Instant.EPOCH, Instant.EPOCH
         );
     }
 

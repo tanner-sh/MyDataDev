@@ -49,7 +49,7 @@ class McpApiKeyRegistryTest {
                                          boolean allowProduction, boolean enabled) {
         return new McpRuntimeConfig.Agent(
                 1L, id, new BCryptPasswordEncoder(4).encode(secret), enabled,
-                allowProduction, connectionLevels, Instant.EPOCH, Instant.EPOCH
+                allowProduction, false, connectionLevels, Instant.EPOCH, Instant.EPOCH
         );
     }
 

@@ -14,6 +14,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class FlywayBaselineMigrationTest {
     @Test
+    void upgradeDoesNotGiveExistingAgentsConnectionManagement() throws Exception {
+        String url = "jdbc:h2:mem:flyway-mcp-" + UUID.randomUUID() + ";MODE=PostgreSQL";
+        try (var connection = DriverManager.getConnection(url, "sa", ""); var sql = connection.createStatement()) {
+            Flyway.configure().dataSource(url, "sa", "").target("32").load().migrate();
+            sql.execute("INSERT INTO mcp_agent(agent_id, key_hash, allow_production) VALUES ('legacy', 'old-hash', TRUE)");
+
+            Flyway.configure().dataSource(url, "sa", "").target("33").load().migrate();
+            try (var row = sql.executeQuery("""
+                    SELECT key_hash, allow_production, allow_connection_management
+                    FROM mcp_agent WHERE agent_id = 'legacy'
+                    """)) {
+                assertThat(row.next()).isTrue();
+                assertThat(row.getString("key_hash")).isEqualTo("old-hash");
+                assertThat(row.getBoolean("allow_production")).isTrue();
+                assertThat(row.getObject("allow_connection_management")).isEqualTo(false);
+            }
+        }
+    }
+
+    @Test
     void baselinesAnExistingMetadataDatabaseAndAppliesTheIdempotentSchema() throws Exception {
         String url = "jdbc:h2:mem:flyway-existing-" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1";
         try (var connection = DriverManager.getConnection(url, "sa", "")) {

@@ -2373,6 +2373,16 @@ body.is-resizing-column * {
   flex: 0 1 200px;
 }
 
+/* 尚未创建第一条连接时，页头和 Agent 白名单都要靠占位文字指明操作。 */
+.connection-switcher .connection-select .ant-select-placeholder,
+.mcp-agent-modal .ant-select .ant-select-placeholder {
+  color: var(--text-secondary);
+}
+
+.mcp-agent-modal .ant-switch:not(.ant-switch-checked) {
+  background: var(--text-secondary);
+}
+
 .app-header-toolbar {
   min-width: 0;
   display: flex;

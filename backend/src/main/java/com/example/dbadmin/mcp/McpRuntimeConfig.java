@@ -56,6 +56,7 @@ public record McpRuntimeConfig(
             String keyHash,
             boolean enabled,
             boolean allowProduction,
+            boolean allowConnectionManagement,
             Map<Long, McpAccessLevel> connectionLevels,
             Instant createdAt,
             Instant updatedAt
