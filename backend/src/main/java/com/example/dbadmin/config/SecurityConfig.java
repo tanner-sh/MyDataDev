@@ -39,7 +39,6 @@ import java.io.IOException;
 public class SecurityConfig {
     private static final String[] ADMIN_API_PATTERNS = {
             "/api/admin/**", "/api/audit/**", "/api/mcp/**",
-            "/api/ai/settings/**", "/api/ai/connections/**", "/api/ai/usage",
             "/api/storage-profiles/**"
     };
 

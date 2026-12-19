@@ -103,9 +103,8 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header Forwarded "";
         proxy_set_header X-Forwarded-Proto $scheme;
-        # SQL 执行、备份与恢复都是长请求；MCP、后台任务进度（/api/restores/operations/stream）
-        # 与 AI 回答（/api/ai/sql/*/stream）是流式响应，proxy_buffering off 对它们是必需的，
-        # 否则界面收不到实时进度，AI 回答会一直空着直到整段生成完。
+        # SQL 执行、备份与恢复可能耗时较长。关闭代理缓冲，让 MCP 和后台任务进度
+        # （/api/restores/operations/stream）实时送达客户端。
         proxy_read_timeout 7200s;
         proxy_send_timeout 7200s;
         proxy_buffering off;
@@ -204,6 +203,8 @@ export APP_AUDIT_ALERT_SIGNING_SECRET='<shared-secret>'
 Webhook 使用 `X-MyDataDev-Signature-256: sha256=<HMAC>` 验签。发送失败只写应用日志，不会让已经完成的数据库操作回滚。
 
 ## 升级
+
+**V34 会永久删除内置 AI 助手的五张表。** 清理范围包括 `ai_settings`（含加密的模型 API Key）、`ai_connection_policy`、`ai_business_glossary`、`ai_glossary_gap` 和 `ai_usage_daily`。MCP 设置、数据库连接凭据及历史审计记录会保留。独立部署静态资源时，请同步更新前端，旧版调用的 `/api/ai/**` 和 `/api/migrations/ai-translate` 接口已移除。
 
 1. 停止旧进程。
 2. 备份数据目录；已采用文件密钥的版本还要备份 `./secrets`。

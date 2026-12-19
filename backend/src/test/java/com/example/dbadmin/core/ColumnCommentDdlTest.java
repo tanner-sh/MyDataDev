@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 列注释的 DDL。
  *
- * <p>注释是这个产品最依赖的元数据（资源树、结构对比、AI 的结构搜索都在读它），此前却只读
+ * <p>注释是这个产品最依赖的元数据（资源树和结构对比都在读它），此前却只读
  * 不可写。两家写法完全不同：标准 SQL 用独立的 {@code COMMENT ON}，MySQL 系写在列定义里 ——
  * 后者还有个陷阱：{@code MODIFY COLUMN} 要重写整个列定义，不带上原注释就等于把它删了。</p>
  */

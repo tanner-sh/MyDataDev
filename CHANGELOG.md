@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+### 移除
+
+- 移除内置 AI 助手、模型配置和数据库转换中的 AI 辅助转译。跨库转换仍支持规则改写和手动填写目标 DDL。MCP Server 继续支持外部客户端接入。
+- 移除 `/api/ai/**` 和 `POST /api/migrations/ai-translate`。迁移评估响应不再返回 `aiTranslationAvailable` 和 `aiAssisted`。
+- **升级前请备份数据目录和密钥。** Flyway V34 会永久删除助手的五张专用表，包括模型密钥、共享策略、业务词典、待补词和用量数据。数据库连接、文件服务凭据、MCP 配置及历史审计记录会保留。
+
 ## [1.0.2] - 2026-12-16
 
 ### 变更

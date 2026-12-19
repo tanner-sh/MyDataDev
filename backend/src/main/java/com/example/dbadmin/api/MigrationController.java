@@ -2,8 +2,6 @@ package com.example.dbadmin.api;
 
 import com.example.dbadmin.access.ConnectionAccessService;
 import com.example.dbadmin.access.ConnectionPermission;
-import com.example.dbadmin.dto.MigrationDtos.AiTranslateObjectRequest;
-import com.example.dbadmin.dto.MigrationDtos.AiTranslateObjectResponse;
 import com.example.dbadmin.dto.MigrationDtos.MigrationArtifactPage;
 import com.example.dbadmin.dto.MigrationDtos.MigrationAssessRequest;
 import com.example.dbadmin.dto.MigrationDtos.MigrationAssessmentResponse;
@@ -151,15 +149,6 @@ public class MigrationController {
             access.require(request.targetConnectionId(), ConnectionPermission.DATA_WRITE);
         }
         return service.assess(request, actor);
-    }
-
-    @PostMapping("/ai-translate")
-    public AiTranslateObjectResponse aiTranslate(
-            @Valid @RequestBody AiTranslateObjectRequest request,
-            @RequestHeader(value = "X-User", required = false) String actor
-    ) throws Exception {
-        requirePlanAccess(request.planToken(), false);
-        return service.aiTranslateObject(request, actor);
     }
 
     @GetMapping("/plans/{planToken}/tables/{tableId}")

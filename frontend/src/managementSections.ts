@@ -6,7 +6,7 @@ import type { ConnectionPermission } from './accessControl';
  * 纯数据 + 纯判断，放在组件外面：哪些分区在什么条件下可用，是一条能单测的规则，
  * 不该埋在 JSX 的三元表达式里。
  */
-export type ManagementSection = 'connections' | 'backups' | 'pool' | 'server-info' | 'scheduled-exports' | 'schema-diff' | 'schema-snapshots' | 'schema-export' | 'table-relations' | 'data-diff' | 'data-search' | 'data-transfer' | 'database-migration' | 'mcp' | 'ai' | 'sessions' | 'audit' | 'users' | 'access';
+export type ManagementSection = 'connections' | 'backups' | 'pool' | 'server-info' | 'scheduled-exports' | 'schema-diff' | 'schema-snapshots' | 'schema-export' | 'table-relations' | 'data-diff' | 'data-search' | 'data-transfer' | 'database-migration' | 'mcp' | 'sessions' | 'audit' | 'users' | 'access';
 
 /**
  * 分区的分组。
@@ -20,7 +20,7 @@ export type ManagementGroup = 'operations' | 'data' | 'integrations' | 'governan
 export const MANAGEMENT_GROUPS: ReadonlyArray<{ key: ManagementGroup; label: string }> = [
   { key: 'operations', label: '连接与运维' },
   { key: 'data', label: '数据与结构' },
-  { key: 'integrations', label: '智能与集成' },
+  { key: 'integrations', label: '外部集成' },
   { key: 'governance', label: '安全与治理' }
 ];
 
@@ -90,7 +90,6 @@ export const MANAGEMENT_SECTIONS: ManagementSectionMeta[] = [
   // 检索读的是业务数据本身，所以要 QUERY 而不是 VIEW_METADATA。
   { key: 'data-search', label: '数据检索', group: 'data', requiresPermission: 'QUERY' },
   { key: 'mcp', label: 'MCP Server', group: 'integrations', requiresAdmin: true },
-  { key: 'ai', label: 'AI 助手', group: 'integrations', requiresAdmin: true },
   { key: 'audit', label: '审计日志', group: 'governance', requiresAdmin: true },
   { key: 'users', label: '用户管理', group: 'governance', entry: 'identity', requiresAdmin: true, requiresAuthentication: true },
   { key: 'access', label: '访问控制', group: 'governance', entry: 'identity', requiresAdmin: true, requiresAuthentication: true }

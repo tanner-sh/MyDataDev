@@ -9,26 +9,13 @@ import com.alibaba.druid.sql.ast.statement.SQLCreateViewStatement;
 import com.alibaba.druid.sql.ast.statement.SQLExprTableSource;
 import com.alibaba.druid.sql.ast.statement.SQLTableElement;
 import com.alibaba.druid.sql.visitor.SQLASTVisitorAdapter;
-import com.example.dbadmin.core.DatabaseDialect;
-import com.example.dbadmin.core.DialectRegistry;
-import com.example.dbadmin.dto.MigrationDtos.AiTranslateObjectResponse;
 import com.example.dbadmin.dto.MigrationDtos.AssessmentFinding;
-import com.example.dbadmin.model.DbConnection;
-import com.example.dbadmin.service.CompilationDiagnostics;
-import com.example.dbadmin.service.ConnectionService;
 import com.example.dbadmin.service.SchemaExportScript;
-import com.example.dbadmin.service.ai.AiSettings;
-import com.example.dbadmin.service.ai.AiSettingsService;
-import com.example.dbadmin.service.ai.llm.LlmClient;
-import com.example.dbadmin.service.ai.llm.LlmClientFactory;
-import com.example.dbadmin.service.ai.llm.LlmRequest;
-import com.example.dbadmin.service.ai.llm.LlmResponse;
 import com.example.dbadmin.service.migration.model.CanonicalSchema.CanonicalProgramObject;
 import com.example.dbadmin.service.migration.model.DbTargetDialect;
 import com.example.dbadmin.service.migration.model.MigrationOptions;
 import org.springframework.stereotype.Component;
 
-import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -43,7 +30,7 @@ import java.util.regex.Pattern;
  * <ol>
  *   <li>同家族（Oracle↔OB-Oracle↔DM、MySQL↔OB-MySQL↔MariaDB）：规则清洗 Schema 限定名、DEFINER 与物理存储子句；</li>
  *   <li>跨家族简单视图：基于 Druid AST + 常用函数规则（NVL/SYSDATE/FROM DUAL/引号）生成候选 SQL；</li>
- *   <li>跨家族复杂过程/函数/触发器：保留源码待人工确认，并支持复用 MyDataDev 既有 AI 框架做按需转译 + 目标库只读试编译。</li>
+ *   <li>跨家族复杂过程/函数/触发器：保留源码，等待用户提供目标 DDL。</li>
  * </ol></p>
  */
 @Component
@@ -53,24 +40,6 @@ public class ProgramObjectTranslator {
     private static final Pattern ORACLE_NVL = Pattern.compile("(?i)\\bNVL\\s*\\(");
     private static final Pattern ORACLE_SYSDATE = Pattern.compile("(?i)\\bSYSDATE\\b");
     private static final Pattern ORACLE_SYSTIMESTAMP = Pattern.compile("(?i)\\bSYSTIMESTAMP\\b");
-    private static final Pattern CODE_FENCE = Pattern.compile("(?s)```(?:sql)?\\s*(.*?)```");
-
-    private final AiSettingsService aiSettings;
-    private final LlmClientFactory llmClients;
-    private final ConnectionService connections;
-    private final DialectRegistry dialectRegistry;
-
-    public ProgramObjectTranslator(
-            AiSettingsService aiSettings,
-            LlmClientFactory llmClients,
-            ConnectionService connections,
-            DialectRegistry dialectRegistry
-    ) {
-        this.aiSettings = aiSettings;
-        this.llmClients = llmClients;
-        this.connections = connections;
-        this.dialectRegistry = dialectRegistry;
-    }
 
     public record TranslationResult(
             String targetName,
@@ -129,87 +98,9 @@ public class ProgramObjectTranslator {
         }
 
         findings.add(new AssessmentFinding("WARNING", "PROGRAM_OBJECT_MANUAL_REVIEW", object.kind(), object.name(), null,
-                "跨数据库家族的 " + object.kind() + "（" + object.name() + "）无法仅靠静态规则 100% 等价转换，需人工复核或使用「AI 辅助转译」",
-                "点击「AI 辅助转译」获取目标方言候选脚本，经目标库校验并确认后再勾选执行"));
+                "跨数据库家族的 " + object.kind() + "（" + object.name() + "）需要手工编写目标 DDL",
+                "请根据源对象定义编写并核对目标 DDL，留空将跳过该对象"));
         return new TranslationResult(targetName, "MANUAL_REQUIRED", "", findings);
-    }
-
-    public boolean isAiAvailable(Long sourceConnectionId, Long targetConnectionId, String actor) {
-        try {
-            aiSettings.requireEnabled(actor);
-            if (sourceConnectionId != null) aiSettings.requireSharedConnection(sourceConnectionId);
-            if (targetConnectionId != null) aiSettings.requireSharedConnection(targetConnectionId);
-            return true;
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    /** 复用 MyDataDev 既有 AI 模型通道转译单个可编程对象，并在目标连接上做只读编译校验（视图走 EXPLAIN/compileQuery）。 */
-    public AiTranslateObjectResponse translateWithAi(
-            DbTargetDialect source,
-            DbTargetDialect target,
-            Long sourceConnectionId,
-            Long targetConnectionId,
-            String targetSchema,
-            CanonicalProgramObject object,
-            String targetName,
-            String actor
-    ) throws Exception {
-        AiSettings current = aiSettings.requireEnabled(actor);
-        if (sourceConnectionId != null) aiSettings.requireSharedConnection(sourceConnectionId);
-        if (targetConnectionId != null) aiSettings.requireSharedConnection(targetConnectionId);
-
-        String systemPrompt = """
-                你是资深数据库迁移架构师。你的任务是把源数据库的对象定义精确翻译为目标数据库方言的合法可执行 DDL。
-                要求：
-                1. 只输出一个 ```sql 代码块包含完整目标 DDL，不要夹带多余解释；
-                2. 严格保持业务语义等价，保留原过滤条件、连接语义、空值处理和排序行为；
-                3. 目标对象名使用给定的目标名称和目标 Schema；
-                4. 如果存在无法 100% 等价转换的方言特性，在 SQL 顶部以 -- TODO: 注释标明。
-                """;
-        String userPrompt = "源数据库类型：" + source.code() + "\n"
-                + "目标数据库类型：" + target.code() + "\n"
-                + "对象类型：" + object.kind() + "\n"
-                + "目标对象全名：" + target.qualifiedName(targetSchema, targetName) + "\n"
-                + "源对象 DDL：\n```sql\n" + object.sourceSql() + "\n```";
-
-        LlmClient client = llmClients.create(current);
-        LlmResponse response = client.complete(new LlmRequest(
-                systemPrompt, userPrompt, 4096L
-        ));
-        String translated = extractSql(response.text());
-        List<String> notes = new ArrayList<>();
-        boolean compiled = false;
-        String compileMessage = "未执行目标库试编译（仅生成候选脚本，请人工审阅）";
-
-        if (targetConnectionId != null && !translated.isBlank()) {
-            if ("VIEW".equalsIgnoreCase(object.kind())) {
-                String selectBody = extractViewSelect(translated);
-                if (selectBody != null) {
-                    DbConnection targetConn = connections.require(targetConnectionId);
-                    DatabaseDialect targetDialect = dialectRegistry.dialectFor(targetConn);
-                    try (Connection conn = connections.open(targetConnectionId, targetSchema)) {
-                        targetDialect.compileQuery(conn, selectBody, 10);
-                        compiled = true;
-                        compileMessage = "视图查询主体已在目标库通过只读编译校验";
-                    } catch (Exception error) {
-                        compiled = false;
-                        compileMessage = "目标库试编译未通过（若目标 Schema/表尚未创建，将在迁移执行时自动创建）：" + error.getMessage();
-                        notes.add("如目标 Schema 或源表尚未建好，可先审阅 SQL 并在迁移执行后查看目标库编译结果");
-                    }
-                }
-            } else {
-                notes.add("存储过程/函数/触发器不在只读阶段直接落库，请在勾选执行后查看目标库编译结果");
-            }
-        }
-        return new AiTranslateObjectResponse(
-                object.kind() + ":" + object.name(),
-                translated,
-                compiled,
-                compileMessage,
-                List.copyOf(notes)
-        );
     }
 
     private String rewriteSameFamily(String sql, DbTargetDialect source, DbTargetDialect target, String sourceSchema, String targetSchema) {
@@ -261,7 +152,7 @@ public class ProgramObjectTranslator {
             }
         } catch (Exception ignored) {
             findings.add(new AssessmentFinding("WARNING", "VIEW_AST_FALLBACK", "VIEW", targetName, null,
-                    "视图语法含方言特有写法，已退回正则规则改写，建议人工检查或点击「AI 辅助转译」", null));
+                    "视图语法含方言特有写法，已退回正则规则改写，请手工核对目标 DDL", null));
         }
         if (!astRewritten && sourceToTargetTables != null && !sourceToTargetTables.isEmpty()) {
             for (var e : sourceToTargetTables.entrySet()) {
@@ -420,20 +311,5 @@ public class ProgramObjectTranslator {
             case H2 -> DbType.h2;
             case CLICKHOUSE -> DbType.clickhouse;
         };
-    }
-
-    private static String extractSql(String raw) {
-        if (raw == null) return "";
-        Matcher m = CODE_FENCE.matcher(raw);
-        if (m.find()) return m.group(1).trim();
-        return raw.trim();
-    }
-
-    private static String extractViewSelect(String ddl) {
-        Matcher m = Pattern.compile("(?is)\\bAS\\s+(SELECT\\b.*|WITH\\b.*)$").matcher(ddl.trim());
-        if (!m.find()) return null;
-        String body = m.group(1).trim();
-        if (body.endsWith(";")) body = body.substring(0, body.length() - 1).trim();
-        return body;
     }
 }

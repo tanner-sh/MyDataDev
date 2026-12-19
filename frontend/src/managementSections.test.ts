@@ -51,7 +51,8 @@ describe('management sections', () => {
 
   it('导航按组给出分区，同组的分区在清单里必须连着写', () => {
     const groups = managementNavigation();
-    expect(groups.map((group) => group.label)).toEqual(['连接与运维', '数据与结构', '智能与集成', '安全与治理']);
+    expect(groups.map((group) => group.label)).toEqual(['连接与运维', '数据与结构', '外部集成', '安全与治理']);
+    expect(groups.find((group) => group.key === 'integrations')?.sections.map((section) => section.key)).toEqual(['mcp']);
     // 渲染不做重排，所以清单里同一组的分区必须是连续的一段，否则组标题会插在中间。
     expect(groups.flatMap((group) => group.sections.map((section) => section.key)))
       .toEqual(MANAGEMENT_SECTIONS.map((section) => section.key));
@@ -82,11 +83,11 @@ describe('management sections', () => {
     expect(new Set(items.map((item) => item.key)).size).toBe(items.length);
   });
 
-  it('运行状态与导出传输各合成一项，导航从 13 项减到 11 项', () => {
+  it('运行状态与导出传输各合成一项，管理员导航共 10 项', () => {
     const items = managementNavigation().flatMap((group) => group.items);
     expect(items.find((item) => item.key === 'status')?.sections.map((section) => section.key)).toEqual(['sessions', 'server-info', 'pool']);
     expect(items.find((item) => item.key === 'export')?.sections.map((section) => section.key)).toEqual(['schema-export', 'scheduled-exports', 'data-transfer', 'database-migration']);
-    expect(items).toHaveLength(11);
+    expect(items).toHaveLength(10);
     // 连接池是全局的：没选连接时「运行状态」照样能点进去，落在连接池上。
     const status = items.find((item) => item.key === 'status');
     expect(status?.sections.find((section) => isManagementSectionAvailable(section.key, false))?.key).toBe('pool');
