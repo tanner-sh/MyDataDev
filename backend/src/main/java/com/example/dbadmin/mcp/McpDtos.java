@@ -50,7 +50,11 @@ public final class McpDtos {
     ) {
     }
 
-    public record ConnectionList(List<ConnectionView> connections) {
+    public record ManagedConnection(long connectionId, String name, String dbType, String environment, boolean readonly,
+                                    @Schema(nullable = true) String accessLevel) {
+    }
+
+    public record ConnectionList(List<ConnectionView> connections, boolean allowConnectionManagement, boolean allowProduction) {
     }
 
     public record NamespaceItem(String name, boolean current) {

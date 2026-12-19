@@ -24,7 +24,6 @@ import {
   message
 } from 'antd';
 import {
-  BulbOutlined,
   CheckCircleOutlined,
   CloudUploadOutlined,
   DownloadOutlined,
@@ -54,7 +53,6 @@ import {
   type MigrationFormState
 } from '../databaseMigration';
 import type {
-  AiTranslateObjectResponse,
   AssessmentFinding,
   Connection,
   MigrationArtifact,
@@ -97,7 +95,6 @@ export const MigrationPanel = memo(function MigrationPanel({
   const [mappingPage, setMappingPage] = useState(1);
   const [loadingTableIds, setLoadingTableIds] = useState<Record<string, boolean>>({});
   const [selectedTablesInput, setSelectedTablesInput] = useState('');
-  const [aiLoadingKey, setAiLoadingKey] = useState<string | null>(null);
 
   const [activeJobDetail, setActiveJobDetail] = useState<MigrationJobDetail | null>(null);
   const [verifying, setVerifying] = useState(false);
@@ -225,32 +222,6 @@ export const MigrationPanel = memo(function MigrationPanel({
       setError(localizeError(e));
     } finally {
       setStarting(false);
-    }
-  }
-
-  async function handleAiTranslate(objectKey: string) {
-    if (!assessment) return;
-    setAiLoadingKey(objectKey);
-    try {
-      const res = await api<AiTranslateObjectResponse>('/migrations/ai-translate', {
-        method: 'POST',
-        body: JSON.stringify({ planToken: assessment.planToken, objectKey })
-      });
-      setForm((prev) => ({
-        ...prev,
-        options: withProgramObjectOverride(prev.options, objectKey, res.targetSql)
-      }));
-      setAssessment((prev) => prev ? {
-        ...prev,
-        programObjects: prev.programObjects.map((o) =>
-          o.key === objectKey ? { ...o, targetSql: res.targetSql, aiAssisted: true, translationMode: 'AI_ASSISTED' } : o
-        )
-      } : prev);
-      message.success(res.compileMessage || '已完成 AI 辅助转译，请审阅 SQL');
-    } catch (e) {
-      message.error(localizeError(e));
-    } finally {
-      setAiLoadingKey(null);
     }
   }
 
@@ -1022,19 +993,6 @@ export const MigrationPanel = memo(function MigrationPanel({
                                     <Tag color={obj.targetSql ? 'blue' : 'warning'}>{obj.translationMode}</Tag>
                                   </Space>
                                 ),
-                                extra: assessment.aiTranslationAvailable ? (
-                                  <Button
-                                    size="small"
-                                    icon={<BulbOutlined />}
-                                    loading={aiLoadingKey === obj.key}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleAiTranslate(obj.key);
-                                    }}
-                                  >
-                                    AI 辅助转译
-                                  </Button>
-                                ) : undefined,
                                 children: (
                                   <Space orientation="vertical" className="full-width" size={8}>
                                     <Text type="secondary">源对象定义：</Text>
@@ -1043,7 +1001,7 @@ export const MigrationPanel = memo(function MigrationPanel({
                                     <Input.TextArea
                                       rows={6}
                                       value={form.options.programObjectOverrides[obj.key] ?? obj.targetSql}
-                                      placeholder="跨方言复杂对象请点击「AI 辅助转译」或手工编写目标 DDL"
+                                      placeholder="请手工编写目标 DDL，留空将跳过该对象"
                                       onChange={(e) =>
                                         setForm((p) => ({
                                           ...p,

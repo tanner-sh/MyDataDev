@@ -102,6 +102,7 @@ public class McpConfigurationRepository {
                     rs.getString("key_hash"),
                     rs.getBoolean("enabled"),
                     rs.getBoolean("allow_production"),
+                    rs.getBoolean("allow_connection_management"),
                     rs.getTimestamp("created_at").toInstant(),
                     rs.getTimestamp("updated_at").toInstant()
             ));
@@ -122,18 +123,19 @@ public class McpConfigurationRepository {
         }
     }
 
-    public long insertAgent(String agentId, String keyHash, boolean enabled, boolean allowProduction,
+    public long insertAgent(String agentId, String keyHash, boolean enabled, boolean allowProduction, boolean allowConnectionManagement,
                             Map<Long, McpAccessLevel> connectionLevels) {
         KeyHolder keys = new GeneratedKeyHolder();
         jdbc.update(connection -> {
             PreparedStatement statement = connection.prepareStatement("""
-                    INSERT INTO mcp_agent(agent_id, key_hash, enabled, allow_production)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO mcp_agent(agent_id, key_hash, enabled, allow_production, allow_connection_management)
+                    VALUES (?, ?, ?, ?, ?)
                     """, new String[]{"id"});
             statement.setString(1, agentId);
             statement.setString(2, keyHash);
             statement.setBoolean(3, enabled);
             statement.setBoolean(4, allowProduction);
+            statement.setBoolean(5, allowConnectionManagement);
             return statement;
         }, keys);
         Number id = keys.getKeys() == null ? null : keys.getKeys().entrySet().stream()
@@ -148,12 +150,26 @@ public class McpConfigurationRepository {
         return id.longValue();
     }
 
-    public void updateAgent(long id, boolean enabled, boolean allowProduction, Map<Long, McpAccessLevel> connectionLevels) {
+    public void updateAgent(long id, boolean enabled, boolean allowProduction, boolean allowConnectionManagement, Map<Long, McpAccessLevel> connectionLevels) {
         int updated = jdbc.update("""
-                UPDATE mcp_agent SET enabled = ?, allow_production = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
-                """, enabled, allowProduction, id);
+                UPDATE mcp_agent SET enabled = ?, allow_production = ?, allow_connection_management = ?,
+                    updated_at = CURRENT_TIMESTAMP WHERE id = ?
+                """, enabled, allowProduction, allowConnectionManagement, id);
         if (updated == 0) throw new IllegalArgumentException("MCP Agent 不存在");
         replaceAgentConnections(id, connectionLevels);
+    }
+
+    /** 在创建连接的事务里锁住 Agent，只追加新授权，避免用旧快照覆盖管理员的修改。 */
+    public int lockAndCountGrants(long agentId) {
+        jdbc.queryForObject("SELECT id FROM mcp_agent WHERE id = ? AND enabled AND allow_connection_management FOR UPDATE",
+                Long.class, agentId);
+        return jdbc.queryForObject("SELECT COUNT(*) FROM mcp_agent_connection WHERE agent_id = ?", Integer.class, agentId);
+    }
+
+    public void grantNewConnection(long agentId, long connectionId) {
+        jdbc.update("INSERT INTO mcp_agent_connection(agent_id, connection_id, access_level) VALUES (?, ?, 'READ_ONLY')",
+                agentId, connectionId);
+        jdbc.update("UPDATE mcp_agent SET updated_at = CURRENT_TIMESTAMP WHERE id = ?", agentId);
     }
 
     public void updateAgentKey(long id, String keyHash) {
@@ -180,23 +196,25 @@ public class McpConfigurationRepository {
         private final String keyHash;
         private final boolean enabled;
         private final boolean allowProduction;
+        private final boolean allowConnectionManagement;
         private final java.time.Instant createdAt;
         private final java.time.Instant updatedAt;
         private final Map<Long, McpAccessLevel> connectionLevels = new LinkedHashMap<>();
 
-        private MutableAgent(long id, String agentId, String keyHash, boolean enabled, boolean allowProduction,
+        private MutableAgent(long id, String agentId, String keyHash, boolean enabled, boolean allowProduction, boolean allowConnectionManagement,
                              java.time.Instant createdAt, java.time.Instant updatedAt) {
             this.id = id;
             this.agentId = agentId;
             this.keyHash = keyHash;
             this.enabled = enabled;
             this.allowProduction = allowProduction;
+            this.allowConnectionManagement = allowConnectionManagement;
             this.createdAt = createdAt;
             this.updatedAt = updatedAt;
         }
 
         private Agent toRecord() {
-            return new Agent(id, agentId, keyHash, enabled, allowProduction, connectionLevels, createdAt, updatedAt);
+            return new Agent(id, agentId, keyHash, enabled, allowProduction, allowConnectionManagement, connectionLevels, createdAt, updatedAt);
         }
     }
 }

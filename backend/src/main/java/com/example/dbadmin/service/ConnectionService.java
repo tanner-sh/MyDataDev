@@ -96,8 +96,30 @@ public class ConnectionService {
     public ConnectionResponse create(ConnectionRequest request, String actor) {
         DbConnection c = toModel(0, request, crypto.encrypt(request.password()), null);
         long id = repository.insert(c);
-        audit.onConnection(actor, "CONNECTION_CREATE", id, request.name(), request.jdbcUrl());
+        audit.onConnection(actor, "CONNECTION_CREATE", id, request.name(), auditAddress(actor, request.jdbcUrl()));
         return toResponse(repository.findById(id).orElseThrow());
+    }
+
+    // 已有 URL 可能带驱动凭据。MCP 的审计只按连接 ID 和名称定位。
+    private String auditAddress(String actor, String jdbcUrl) {
+        return actor != null && actor.startsWith("mcp:") ? "MCP" : jdbcUrl;
+    }
+
+    /** 部分更新和按名称确认删除都依赖之前读到的配置。在与 Web 写入相同的锁内复核。 */
+    private void requireUnchanged(DbConnection expected) {
+        if (repository.findById(expected.id()).filter(expected::equals).isEmpty()) {
+            throw new ApiProblemException(HttpStatus.CONFLICT, "CONNECTION_CHANGED", "连接已变更，请刷新后重新确认。");
+        }
+    }
+
+    public synchronized ConnectionResponse updateIfUnchanged(DbConnection expected, ConnectionRequest request, String actor) {
+        requireUnchanged(expected);
+        return update(expected.id(), request, actor);
+    }
+
+    public synchronized void deleteIfUnchanged(DbConnection expected, String actor) {
+        requireUnchanged(expected);
+        delete(expected.id(), actor);
     }
 
     public synchronized ConnectionResponse update(long id, ConnectionRequest request, String actor) {
@@ -116,7 +138,7 @@ public class ConnectionService {
         repository.update(id, toModel(id, request, secret, old.sshTunnel()));
         evictConnection(id);
         metadataCache.evictConnection(id);
-        audit.onConnection(actor, "CONNECTION_UPDATE", id, request.name(), request.jdbcUrl());
+        audit.onConnection(actor, "CONNECTION_UPDATE", id, request.name(), auditAddress(actor, request.jdbcUrl()));
         return toResponse(repository.findById(id).orElseThrow());
     }
 
@@ -136,7 +158,7 @@ public class ConnectionService {
         repository.delete(id);
         evictConnection(id);
         metadataCache.evictConnection(id);
-        audit.onConnection(actor, "CONNECTION_DELETE", id, c.name(), c.jdbcUrl());
+        audit.onConnection(actor, "CONNECTION_DELETE", id, c.name(), auditAddress(actor, c.jdbcUrl()));
     }
 
     /** 远程连接池的当前状态，给运维界面用。快照只读。 */

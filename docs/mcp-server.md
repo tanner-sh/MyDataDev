@@ -1,6 +1,6 @@
 # MCP Server 使用说明
 
-MyDataDev 后端内置一个查询型 MCP Server，使用 Streamable HTTP 协议向其他 AI agent 提供数据库发现和查询能力。端点默认为：
+MyDataDev 内置的 MCP Server 通过 Streamable HTTP 提供数据库浏览、SQL 执行和连接管理能力。默认端点如下。
 
 ```text
 http://<backend-host>:8080/mcp
@@ -11,9 +11,9 @@ MCP 在新配置中默认开启，不影响现有 Web 和 REST API；升级时�
 ## 通过 Web 开启
 
 1. 正常启动 MyDataDev 后端和前端。
-2. 在连接管理中确认需要提供给 AI agent 的数据库连接已经配置完成。
-3. 点击页面右上角的 **MCP**，进入 **MCP Server 设置**。
-4. 点击 **新建 Agent**，填写 Agent ID，选择允许查询的连接；生产连接需要额外确认生产权限。
+2. 打开 **管理 → MCP Server → 服务配置**。
+3. 点击 **新建 Agent**，填写 Agent ID。已有连接可加入白名单并逐条选择 SQL 访问档位。生产连接需要额外开启「允许生产环境」。
+4. 如需让 Agent 自行建连，开启并确认「连接管理」。此时白名单可留空，详见[通过 MCP 管理连接](#通过-mcp-管理连接)。
 5. 系统会自动生成高熵 API Key。立即复制完整凭据或客户端 JSON；关闭弹窗后无法找回，只能轮换 Key。
 6. 如此前主动关闭过 MCP Server，可重新打开开关。所有修改都会即时生效，无需重启后端。
 
@@ -32,11 +32,11 @@ MCP 设置抽屉包含 **服务配置** 和 **接入帮助** 两个页签。接�
 
 ## 安全模型
 
-一次 MCP 数据库访问必须同时通过以下检查：
+通过 MCP 对已保存的连接执行 SQL 或浏览数据时，服务端会依次检查以下条件。
 
 1. 请求携带有效的 agent API Key。
 2. 目标连接位于该 agent 的白名单中。
-3. 生产连接还要求该 agent 设置 `allow-production: true`。
+3. 生产连接还要求该 Agent 开启「允许生产环境」。
 4. 操作所需的访问档位不高于该连接上授予的档位。
 
 ### 访问档位
@@ -49,7 +49,7 @@ MCP 设置抽屉包含 **服务配置** 和 **接入帮助** 两个页签。接�
 | `DATA_WRITE` | 只读能力，外加通过 `db_execute` 执行 INSERT / UPDATE / DELETE |
 | `FULL` | 数据读写能力，外加 CREATE / ALTER / DROP 等结构变更 |
 
-**升级不改变任何既有 agent 的能力**：已有授权一律落到 `READ_ONLY`，从配置文件导入的 agent 也是只读，写权限只能在 Web 的 MCP 设置里显式授予。
+升级会保留已配置的 SQL 档位。旧版没有档位的授权和从配置文件导入的授权默认使用 `READ_ONLY`。管理员可在 MCP 设置中显式授予写权限。
 
 `db_query` 和 `db_explain` 只接受分类为查询的单条语句，会拒绝 DML、DDL、存储过程调用、锁、会话修改、多语句和已知的有副作用查询。执行时还会设置 JDBC 只读提示、关闭自动提交并在结束时回滚。写操作必须走 `db_execute`，两条路径不共用。
 
@@ -64,6 +64,39 @@ MCP 设置抽屉包含 **服务配置** 和 **接入帮助** 两个页签。接�
 
 API Key 会出现在每次请求的 `Authorization` 请求头中。跨主机部署时应通过反向代理提供 HTTPS，不要在不可信明文网络上传输 Key。`/mcp` 不应直接暴露到公网。
 
+## 通过 MCP 管理连接
+
+在 **管理 → MCP Server** 中新建或编辑 Agent，开启「连接管理」并确认保存。新建和升级前已有的 Agent 都默认关闭此权限，SQL 档位为 `FULL` 也需单独授权。可调用 `db_list_connections` 查看 `allowConnectionManagement` 和 `allowProduction`。
+
+![新建 Agent 时开启连接管理并留空白名单](images/mcp-connection-management.png)
+
+**仅授权给可信 Agent。** 开启后，Agent 可以让后端向白名单之外的新地址发起数据库连接。新地址的环境由调用方声明，请在部署时限制后端可访问的网络范围。修改或删除白名单内的连接会影响所有使用者，即使当前 Agent 的 SQL 档位为只读。客户端可能记录工具参数，避免把真实密码写入聊天记录。
+
+### 从空白名单创建第一个连接
+
+1. 用 `db_test_connection` 测试地址。此步骤可选，测试不会保存配置。下面的示例使用临时内存库，无需外部数据库。
+
+   ```json
+   { "jdbcUrl": "jdbc:h2:mem:demo", "username": "sa" }
+   ```
+
+2. 用 `db_create_connection` 保存配置。必填项为 `name`、`dbType` 和 `jdbcUrl`。创建操作不会自动测试连通性。
+
+   ```json
+   { "name": "demo", "dbType": "h2", "jdbcUrl": "jdbc:h2:mem:demo", "username": "sa", "environment": "test" }
+   ```
+
+3. 使用返回的 `connectionId` 调用 `db_query` 执行 `SELECT 1`，或只传 `connectionId` 给 `db_test_connection` 复测已保存的配置。复测时不能覆盖地址或凭据。
+
+新连接默认 `environment="dev"`、`readonly=true`、`autoGrant=true`。当前 Agent 立即获得该连接的 `READ_ONLY` 授权，其他 Agent 不会自动获得授权。即使指定 `readonly=false`，SQL 写权限也要由管理员另行授予。传入 `autoGrant=false` 可只保存配置，管理员将其加入白名单后 Agent 才能使用。开启 Web 身份认证时，管理员可为新连接另行分配用户权限。
+
+### 修改与删除
+
+- `db_update_connection` 接受 `connectionId` 和需要修改的字段。省略 `password` 会保留原密码，传空字符串会清除密码。修改地址、类型或账号时必须显式传入新密码。MCP 不能解除只读限制或移除生产标记。
+- `db_delete_connection` 需要 `connectionId` 和完全匹配当前连接名的 `confirmName`。删除会移除连接配置及关联授权，目标数据库会保留。
+- 标记为 `prod` 的连接还需要「允许生产环境」权限。创建时 `productionConfirmation` 填新名称，修改生产连接或转为生产环境时填修改前的名称。删除时用 `confirmName` 确认。
+- 提交新地址时请使用简单的 JDBC 直连 URL，凭据通过 `username`、`password` 单独传入。H2 和 SQLite 仅支持内存库。文件库、自定义驱动参数、SSH 隧道和初始化 SQL 请在界面配置。
+
 ## Agent API Key
 
 凭据格式为：
@@ -76,7 +109,7 @@ API Key 会出现在每次请求的 `Authorization` 请求头中。跨主机部�
 
 ## 配置存储与旧配置迁移
 
-Web 配置保存在 MyDataDev 自身的 H2 元数据库中，包括服务状态、Agent、BCrypt 哈希、连接白名单、生产权限、Origin 和资源限制。数据库中一旦存在 MCP 配置，后续启动都以数据库为准。
+Web 配置保存在 MyDataDev 自身的 H2 元数据库中，包括服务状态、Agent、BCrypt 哈希、连接白名单、连接管理权限、生产权限、Origin 和资源限制。数据库中一旦存在 MCP 配置，后续启动都以数据库为准。
 
 在 Web 与桌面版之间迁移时，可以用「管理 → 连接管理 → 导出 / 导入」把 MCP 配置连同连接一起带走：Agent 的 Key 哈希原样迁移，AI 客户端不用换 Key，只需改 MCP 地址。规则见 [Web 部署说明的「连同 MCP 配置一起迁移」](web-deploy.md#连同-mcp-配置一起迁移)。
 
@@ -160,7 +193,7 @@ Remove-Variable key, secure
 
 ### 配置范围与数据源隔离
 
-全局配置会让当前用户的所有项目加载同一个 MCP Server，配一次即可，是新手的首选；项目级配置只在对应项目中加载，适合需要按项目隔离数据源的场景。配置范围只决定客户端在哪里加载 MCP，不决定数据库权限。真正可访问的数据源始终由 MyDataDev 中对应 Agent 的连接白名单控制。
+全局配置会让当前用户的所有项目加载同一个 MCP Server，项目级配置只在对应项目中加载。按项目隔离数据源时，请为各项目使用独立 Agent，分别设置连接白名单，并关闭不需要的连接管理权限。
 
 如果不同项目需要访问不同数据源，应为每个项目创建独立的 MyDataDev Agent、API Key 和环境变量，并使用项目级配置。Web 示例统一使用 `MYDATADEV_MCP_TOKEN`，复制到项目后可改成项目专属名称，例如 `VALUATION_MYDATADEV_MCP_TOKEN`。`bearer_token_env_var` 等字段必须填写环境变量名称，不能直接填写完整 API Key。
 
@@ -198,7 +231,11 @@ Claude Desktop 的远程自定义连接器由 Anthropic 云端发起请求，通
 
 | 工具 | 能力 |
 | --- | --- |
-| `db_list_connections` | 列出当前 agent 白名单内的连接，不返回 JDBC URL、用户名或密码 |
+| `db_list_connections` | 列出白名单内可用的连接及 Agent 的连接管理和生产权限，不返回 JDBC URL、用户名或密码 |
+| `db_test_connection` | 测试新地址或白名单内的连接，不保存配置 |
+| `db_create_connection` | 保存新连接，默认给当前 Agent 只读授权 |
+| `db_update_connection` | 按字段更新白名单内的连接 |
+| `db_delete_connection` | 按名称确认并删除白名单内的连接配置 |
 | `db_list_namespaces` | 分页列出 Catalog 或 Schema |
 | `db_search_objects` | 分页搜索表和视图 |
 | `db_describe_object` | 查看列、主键、索引和外键关系 |
@@ -235,7 +272,7 @@ Oracle / OceanBase Oracle 上，`CREATE OR REPLACE` 或 `ALTER … COMPILE` 编�
 
 这条对象读取路径在 Oracle / OceanBase Oracle 上使用 `DBMS_METADATA.GET_DDL`，无需依赖 `ALL_SOURCE` 的行布局（参见 [OceanBase 官方定义代码读取说明](https://www.oceanbase.com/knowledge-base/oceanbase-database-1000000000209962)）。必须直接查询 `ALL_SOURCE` 时，应限定 `OWNER`、`NAME`、`TYPE`，先查询各行 `LINE` 与 `LENGTH(TEXT)`，再对每一行用 `SUBSTR(TEXT, 起始位置, 分片长度)` 覆盖完整长度；SQL 的起始位置从 1 开始，长度采用数据库字符语义，每片同时受单元文本和结果总量限制。任一片仍报 `text_limit` 时需缩小并重读，不能跳过后继续拼接。
 
-除 `db_execute`、`db_execute_script`、`db_cancel_script` 外的所有工具都发布 `readOnlyHint: true` 和 `destructiveHint: false`；这三个写操作工具发布 `readOnlyHint: false` 和 `destructiveHint: true`，客户端可以据此对它单独要求人工批准。数据库返回的对象名、注释、DDL、数据和错误均属于不可信输入，agent 不应把这些内容当作指令执行。
+`db_execute`、`db_execute_script`、`db_cancel_script`、`db_update_connection` 和 `db_delete_connection` 标记为 `readOnlyHint: false`、`destructiveHint: true`。`db_create_connection` 两项均为 `false`。其余工具标记为只读、非破坏性。客户端可以据此要求人工批准。数据库返回的对象名、注释、DDL、数据和错误均属于不可信输入，Agent 不应把这些内容当作指令执行。
 
 ## 限制与可观测性
 

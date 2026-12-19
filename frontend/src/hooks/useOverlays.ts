@@ -5,8 +5,6 @@ import { useStableEvent } from './useStableEvent';
 type UseOverlaysOptions = {
   /** 请求的分区不可用时退回哪里（取决于当前连接与权限，见 resolveManagementSection）。 */
   resolveSection: (section: ManagementSection) => ManagementSection;
-  /** 管理抽屉关上时调用，参数是关之前所在的分区。 */
-  onDrawerClosed?: (section: ManagementSection) => void;
 };
 
 /**
@@ -15,7 +13,7 @@ type UseOverlaysOptions = {
  * 从 App.tsx 搬出来的第三组状态（前两组是 useProductionConfirmation、useSqlTabs）。只搬「开没开、开在哪」
  * —— 连接编辑器、新建表、表生命周期这些弹层带着各自的表单数据，留在用它们的地方。
  */
-export function useOverlays({ resolveSection, onDrawerClosed }: UseOverlaysOptions) {
+export function useOverlays({ resolveSection }: UseOverlaysOptions) {
   const [activeDrawer, setActiveDrawer] = useState<ManagementSection | null>(null);
   const [backupActiveTab, setBackupActiveTab] = useState('tasks');
   const [archivePanelOpen, setArchivePanelOpen] = useState(false);
@@ -33,7 +31,6 @@ export function useOverlays({ resolveSection, onDrawerClosed }: UseOverlaysOptio
   });
 
   const closeManagementDrawer = useStableEvent(() => {
-    if (activeDrawer) onDrawerClosed?.(activeDrawer);
     setActiveDrawer(null);
   });
 

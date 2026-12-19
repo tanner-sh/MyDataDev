@@ -51,6 +51,7 @@ type AgentForm = {
   connectionIds: number[];
   levels: Record<number, McpAccessLevel>;
   allowProduction: boolean;
+  allowConnectionManagement: boolean;
   enabled: boolean;
 };
 
@@ -132,7 +133,7 @@ export function McpSettingsPanel() {
 
   function openCreateAgent() {
     setEditingAgent(undefined);
-    agentForm.setFieldsValue({ agentId: '', connectionIds: [], levels: {}, allowProduction: false, enabled: true });
+    agentForm.setFieldsValue({ agentId: '', connectionIds: [], levels: {}, allowProduction: false, allowConnectionManagement: false, enabled: true });
     setAgentModalOpen(true);
   }
 
@@ -144,6 +145,7 @@ export function McpSettingsPanel() {
       connectionIds: restored.connectionIds,
       levels: restored.levels,
       allowProduction: agent.allowProduction,
+      allowConnectionManagement: agent.allowConnectionManagement,
       enabled: agent.enabled
     });
     setAgentModalOpen(true);
@@ -156,10 +158,15 @@ export function McpSettingsPanel() {
       messageApi.error('选择生产连接时必须开启生产环境权限');
       return;
     }
-    if (warnings.production.length > 0 || warnings.writable.length > 0) {
-      const confirmed = await confirmProduction(warnings);
+    if (values.allowConnectionManagement || warnings.production.length > 0 || warnings.writable.length > 0) {
+      const confirmed = await confirmGrants(warnings, values);
       if (!confirmed) return;
     }
+    const permissions = {
+      grants,
+      allowProduction: values.allowProduction,
+      allowConnectionManagement: values.allowConnectionManagement
+    };
     setAgentSaving(true);
     try {
       if (editingAgent) {
@@ -167,8 +174,7 @@ export function McpSettingsPanel() {
           method: 'PUT',
           body: JSON.stringify({
             enabled: values.enabled,
-            grants,
-            allowProduction: values.allowProduction
+            ...permissions
           })
         });
         messageApi.success('Agent 权限已更新并即时生效');
@@ -177,8 +183,7 @@ export function McpSettingsPanel() {
           method: 'POST',
           body: JSON.stringify({
             agentId: values.agentId,
-            grants,
-            allowProduction: values.allowProduction
+            ...permissions
           })
         });
         setCredential(created);
@@ -237,12 +242,15 @@ export function McpSettingsPanel() {
    * 生产库上的写操作在执行时仍需回传连接名确认，但那道关卡对 Agent 来说算不上阻力 ——
    * 真正的把关就在这里。
    */
-  function confirmProduction(warnings: { production: string[]; writable: string[] }) {
+  function confirmGrants(warnings: ReturnType<typeof agentGrantWarnings>, values: AgentForm) {
     return new Promise<boolean>((resolve) => {
       modal.confirm({
-        title: warnings.writable.length > 0 ? '确认授予写权限' : '确认授权生产数据库',
+        title: values.allowConnectionManagement ? '确认授予连接管理权限' : warnings.writable.length > 0 ? '确认授予写权限' : '确认授权生产数据库',
         content: (
           <Space orientation="vertical" size={4}>
+            {values.allowConnectionManagement && (
+              <Text>该 Agent 可从服务器测试和新增{values.allowProduction ? '包括生产环境在内的' : '开发和测试环境的'}连接，也能修改或删除白名单内的连接配置。即使 SQL 档位是只读，变更也会影响其他使用者。</Text>
+            )}
             {warnings.writable.length > 0 && (
               <Text>该 Agent 将能够修改以下连接的数据：{warnings.writable.join('、')}。</Text>
             )}
@@ -284,7 +292,8 @@ export function McpSettingsPanel() {
       title: '连接权限',
       render: (_: unknown, agent: McpAgent) => (
         <Space size={[4, 4]} wrap>
-          {agent.grants.length === 0 && <Text type="secondary">无授权</Text>}
+          {agent.allowConnectionManagement && <Tag color="volcano">连接管理</Tag>}
+          {agent.grants.length === 0 && <Text type="secondary">白名单为空</Text>}
           {agent.grants.map((grant) => {
             const connection = connectionById.get(grant.connectionId);
             const name = connection?.name || `#${grant.connectionId}`;
@@ -379,7 +388,7 @@ export function McpSettingsPanel() {
         <Alert
           type="info"
           showIcon
-          title="MCP 可访问 Agent 白名单内的连接。默认只发布查询和元数据工具；授予「数据读写」或「完全」档位后该连接才允许 db_execute 写入，且仍受只读连接、生产确认与审计约束。"
+          title="SQL 访问档位按连接授予，默认只读。需要让 Agent 测试、新建、修改或删除连接时，请单独开启「连接管理」。"
           className="mcp-section-alert"
         />
         <Table<McpAgent>
@@ -434,6 +443,7 @@ export function McpSettingsPanel() {
 
       <Modal
         title={editingAgent ? `编辑 Agent：${editingAgent.agentId}` : '新建 MCP Agent'}
+        className="mcp-agent-modal"
         open={agentModalOpen}
         footer={null}
         onCancel={() => setAgentModalOpen(false)}
@@ -441,9 +451,10 @@ export function McpSettingsPanel() {
       >
         <Form<AgentForm>
           form={agentForm}
+          clearOnDestroy
           layout="vertical"
           onFinish={(values) => void saveAgent(values)}
-          initialValues={{ connectionIds: [], levels: {}, allowProduction: false, enabled: true }}
+          initialValues={{ connectionIds: [], levels: {}, allowProduction: false, allowConnectionManagement: false, enabled: true }}
         >
           <Form.Item
             name="agentId"
@@ -452,9 +463,27 @@ export function McpSettingsPanel() {
           >
             <Input disabled={Boolean(editingAgent)} placeholder="例如 analytics-agent" />
           </Form.Item>
-          <Form.Item name="connectionIds" label="连接白名单" rules={[{ required: true, type: 'array', min: 1, message: '至少选择一个连接' }]}>
+          <Form.Item
+            name="allowConnectionManagement"
+            label="连接管理"
+            valuePropName="checked"
+            extra="允许测试和新建连接，也能修改或删除白名单内的连接。开启后白名单可留空，新建连接默认给该 Agent 只读权限。"
+          >
+            <Switch checkedChildren="允许" unCheckedChildren="禁止" />
+          </Form.Item>
+          <Form.Item
+            name="connectionIds"
+            label="连接白名单"
+            dependencies={['allowConnectionManagement', 'enabled']}
+            rules={[({ getFieldValue }) => ({
+              required: !getFieldValue('allowConnectionManagement') && getFieldValue('enabled') !== false && editingAgent?.grants.length !== 0,
+              type: 'array',
+              message: '请选择至少一个连接，或开启连接管理'
+            })]}
+          >
             <Select
               mode="multiple"
+              maxCount={200}
               optionFilterProp="label"
               options={availableConnections.map((connection) => ({
                 value: connection.id,

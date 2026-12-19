@@ -58,7 +58,7 @@ Vite dev server 把 `/api` 和 `/mcp` 代理到 `http://localhost:8080`。前端
 
 几个必须先理解的中枢组件：
 
-- **列注释是可写的**（`ColumnDesign.remarks` + `DatabaseDialect.columnCommentSql`）。注释是这个产品最依赖的元数据 —— 资源树、结构对比、AI 的 `search_schema` 都在读它，业务词典候选整个是从表注释推的 —— 所以它必须能在产品里改，而不是只能去数据库里改。两条陷阱：**`remarks == null` 表示「这次不改」，空串才是「清空」**，混为一谈会让任何一次改类型的操作顺手抹掉注释；**MySQL 系的 `MODIFY COLUMN` 要重写整个列定义**，不把原注释填回去同样会丢。SQLite 与 SQL Server 明确不支持（`supportsColumnComments()` 返回 false，界面不显示这一列，服务端也会拦），不给半个实现。
+- **列注释是可写的**（`ColumnDesign.remarks` + `DatabaseDialect.columnCommentSql`）。资源树和结构对比都依赖注释，用户可以在表设计中直接修改。两条陷阱：**`remarks == null` 表示「这次不改」，空串才是「清空」**，混为一谈会让任何一次改类型的操作顺手抹掉注释；**MySQL 系的 `MODIFY COLUMN` 要重写整个列定义**，不把原注释填回去同样会丢。SQLite 与 SQL Server 明确不支持（`supportsColumnComments()` 返回 false，界面不显示这一列，服务端也会拦），不给半个实现。
 - **`core/DatabaseDialect` + `DialectRegistry`**：所有数据库差异（分页 SQL、EXPLAIN、DDL 生成、标识符引用、schema/catalog 语义、对象能力矩阵）都收敛到方言接口。`DialectRegistry` 按声明顺序做 `supports(dbType, jdbcUrl)` 首次匹配，顺序有意义（OceanBase 在 Oracle/MySQL 之前，`DefaultDialect` 兜底）。新增数据库支持 = 新增一个 dialect 并插入到正确位置，而不是在 service 里加 if。可编程对象（视图、序列、触发器、过程、函数）的目录查询、取定义、模板、删除 / 刷新 / 启停语句与几处语法差异同样挂在方言上（`schemaObjects()` → `core/SchemaObjectSql`，每家一个实现），`SchemaObjectCatalog` 只负责执行；能力矩阵（`SchemaObjectCapabilities`）与写法都从方言出，不要再按 dbType 串分家族。切换命名空间同样归方言管：借出时记下、归还时还原都走 `currentNamespace` / `activateNamespace`（见 `NamespaceScopedConnection`），**不要直接调 JDBC 的 `getSchema` / `setSchema`** —— OceanBase 的 Oracle 模式在默认驱动配置下根本没实现它们，抛的是 `AbstractMethodError`，会越过所有按 `Exception` 写的收尾，把借出的连接漏在池外。
 - **`service/ExecutionGuard`**：只读连接与生产连接的统一闸门。生产连接上的自由 SQL 与所有写操作都要求调用方回传与连接名完全相同的确认串，否则抛 `409 PRODUCTION_CONFIRMATION_REQUIRED`。表浏览生成的查询不走这个闸门。
 - **`service/RemoteDataSourceRegistry`**：目标库 HikariCP 连接池的缓存与淘汰，连接配置变更后要 `evict`。连接启用 SSH 隧道时，池与 `SshTunnel` 的生命周期绑定在同一个 `PoolEntry` 上；建池（含 SSH 握手）发生在注册表锁外面，`install` 负责收拾并发建出来的多余池。
@@ -95,25 +95,6 @@ MCP 侧的授权在 `mcp/McpAccessService`：Agent 只能访问白名单内的�
 - **结构化结果里的 null 必须原样输出**（`McpJsonConfiguration`）。Spring AI 自带的 `mcpServerObjectMapper` 用 `NON_NULL`，而 Jackson 这个开关同样作用于 Map 条目 —— 工具返回值转成 `structuredContent` 后可空字段整键消失，输出 schema 却声明它们必有，严格校验的客户端会拒收整个结果（`db_execute_script` 因此拿不到 taskId）。`McpEndpointIntegrationTest` 经真实 SDK 守着这条。
 - **报错一律 `[CODE] 中文说明`**（`McpToolErrors`）。SDK 只取异常根因的 message，所以翻译后的异常不能挂 cause。超时单独成码（`SQL_TIMEOUT`），并按通道给出建议：查询走「查询超时」，`db_execute` 走 MCP 设置里的「写操作超时」（`executeTimeoutSeconds`，不是全局 `app.sql.timeout-seconds`）。
 - **Oracle 系「语句成功但对象 INVALID」要回报**（`CompilationDiagnostics`）。`db_execute`、后台脚本（两种事务模式）与例程编辑器共用这份判定：从语句头认出 `CREATE … PROCEDURE/FUNCTION/PACKAGE/TRIGGER/TYPE` 或 `ALTER … COMPILE` 建的对象，再查方言的 `compilationErrorsSql`。脚本照 SQL*Plus 的习惯继续往下跑，错误进 `sql_file_execution.compilation_errors`；读不到字典表就当没有错误。
-
-应用自己调模型的那一侧在 `service/ai`（配置与连接共享策略）与 `service/ai/llm`（Provider 抽象，Claude 官方 SDK + OpenAI 兼容协议两个实现）。AI 能拿到哪条连接的什么内容由 `AiSettingsService.requireEnabled()` 与 `requireSharedConnection()` 两道闸门决定，默认档位是「不参与 AI」；方案与推进节奏见 `docs/ai-assistant.md`。前端对应的纯逻辑在 `src/aiSettings.ts`、`src/aiSuggestion.ts`、`src/aiChat.ts`、`src/sqlSuggestion.ts`、`src/aiResultPreview.ts`，界面是 `AiSettingsPanel`（管理抽屉，含连接共享策略、业务词典与 token 用量）、`AiAssistantPanel`（单轮回答抽屉：结果解读、数据字典、同步脚本审阅）与 `AiSqlChatPanel`（多轮 Agent 抽屉：生成、报错诊断、结果复盘、执行计划解读）。
-
-自然语言 SQL 那条路是个服务端闭环的 Agent（`AiSqlAgentService`），有几处约定不要绕开：
-
-- **会话在服务端**（`AiConversationStore`），浏览器只提交当前这句话加一个会话 ID。工具结果和「是否已经检查过结构」的标记都不经浏览器 —— 否则客户端可以伪造「模型已经看过表结构」的历史，把 grounding 变成摆设。会话按字符数而不是条数淘汰：里面存的是工具结果原文。
-- **候选 SQL 的编译校验走 `DatabaseDialect.compileQuery`**，不要在 `service/ai` 里直接 `prepareStatement`。默认实现是 prepare + 读结果列元数据，PostgreSQL/Oracle/SQL Server 上确实不执行；但 Connector/J 的客户端预编译会把查询真跑一遍且不继承 `queryTimeout`，所以 MySQL 系覆盖成 `EXPLAIN`。新增方言时先确认驱动行为。校验入口只收 SELECT/WITH（`SqlStatementClassifier.isSelectQuery`）。
-- **需求有歧义时反问走 `ask_user` 工具**（`AiClarify`），不要让模型在正文里提问 —— 正文里的问句用户点不了，也接不上下一轮。它由 `AiSqlAgentService` 拦下（不进只读的 `AiSchemaTools`），但**必须照常回一条工具结果**：少一条，下一轮的历史里就留下一个没有结果的工具调用，两家协议都会报错。审计里 `outcome=clarified`；评测集里有反问用例，打分反过来 —— 问了才算通过，否则打分只奖励「猜出一条 SQL」，模型永远不会选择问。
-- **执行计划的解读也走 Agent**（`AiChatRequest.plan`）。只发计划文本的话，模型看不到这张表上真实存在哪些索引，只能泛泛地说「加个索引」。这一轮是唯一允许模型产出非 SELECT 的：一条 `CREATE INDEX`（`AiPlanAdvice.isIndexScript` 之外的 DDL 与写操作一律打回），且不做编译校验 —— `compileQuery` 只接 SELECT，prepare 一条 DDL 在某些驱动上等于执行它。脚本仍然只写进编辑器。
-- **执行报错的诊断走 Agent，不要再开单次问答的路。** 最常见的报错是「字段/表不存在」，而报错里提到的名字本来就是错的 —— 只看那条 SQL 提到的表根本查不出正确名称，必须能搜结构、查词典。失败现场经 `AiChatRequest.failure` 传入，由 `AiChatPrompt` 加上不可信标注后才进模型：错误原文来自目标库，拼进用户消息就和用户的指令没区别了。
-- **词典的另一半从「搜空的检索词」来**（`AiGlossaryGaps` + `ai_glossary_gap`）：`search_schema` 一个对象都没搜到的词，就是用户的说法和这个库的命名对不上的现场。`AiSqlAgentService` 在 `finally` 里汇总落库（失败和取消也记），整段吞异常 —— 这是旁路信息，不该让一次已经跑完的回答失败。筛选规则与下面那条同源：超过十二个汉字的是描述不是名字。这是唯一一处会落库的用户提问派生物，边界写在 `docs/ai-assistant.md` 的 7.8。
-- **业务词典的候选从表注释推**（`AiGlossarySuggestions`），但不自动落库：注释里的词本来就能被 `search_schema` 搜到，自动生成的词条不算新信息 —— 词典不可替代的是用户嘴里的「会员」「买家」，那只能人补。目标是把「从零填写」变成「审阅和补别名」。
-- **结果回流只发形状不发数据**（`frontend/src/aiResultShape.ts`）：行数、耗时、每列的空值数与不同取值数，全是计数。这样它才落在「只发结构」档；要发真实数据行是另一个入口（结果解读），那边要求连接开到样本档。
-- **执行历史进入模型上下文前必须先过 `AiSqlShape.mask`**（`AiQueryHistoryService`）。历史里带着真实业务值 —— 手机号、金额、注释里的人名和工单号；抹掉字面量之后剩下的是查询骨架，这条工具才落得进「只发结构」这一档。绕开它就等于把这一档的承诺作废了。
-- **每次 Agent 请求都要落一条 `AI_AGENT_CHAT` 审计，取消也不例外** —— 被取消时结构往往已经发给外部模型了。
-- `AiAgentCoordinator` 管有界线程池、按用户并发上限与取消；`AiAgentMetrics` 出 Micrometer 指标，其中 `cache_read` 长期为 0 说明 prompt cache 的前缀被写脏了。
-- **预算闸门挂在 `AiSettingsService.requireEnabled(actor)` 上**，每条 AI 路径的第一行都走它；用量记在 `ai_usage_daily`（不从审计 detail 解析），单轮问答和 Agent 两条路记的是同一样东西，取消与失败也照记。额度只在请求开始前检查，所以最后一次请求可能小幅超出 —— 这是有意的，细节见 `docs/ai-assistant.md` 的 M13。
-- **系统提示、工具定义和历史消息是 prompt cache 的前缀，只许在尾部追加**：`AiPromptCachePrefixTest` 用剧本模型在 CI 里守着这条（系统提示逐字相等、消息只增不改、提示里不许出现当前年份）。往里塞时间戳这类每次都变的内容会让缓存命中率直接归零。审计 detail 里的 `seq=` 记着这次请求的工具调用序列 —— 汇总计数说不出它是搜了两次还是读了三次表。
-- **改 Agent 的 prompt、工具或循环之前先看评测集**（`service/ai/eval/`）：`AiSqlAgentLoopTest` 用剧本化的假模型在 CI 里守住整条循环，`AiSqlAgentEvalTest` 用真模型跑固定用例集出报告（要 `AI_EVAL_API_KEY`，默认跳过）。用例只校验「命中了哪些表」，改已有用例等于让历史分数不可比。
 
 ### 结果分页与排序
 

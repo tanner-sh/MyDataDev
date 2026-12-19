@@ -362,6 +362,11 @@ public class ConnectionAccessService {
         repository.initializeNewConnection(connectionId, owner);
     }
 
+    /** MCP 没有 Web 所有者，不能因此把新连接共享给所有 Web 账号。管理员可在界面后续授权。 */
+    public void initializeAgentConnection(long connectionId) {
+        repository.replacePolicy(connectionId, MODE_RESTRICTED, null, List.of());
+    }
+
     public ConnectionAccessResponse policy(long connectionId) {
         ConnectionAccessPolicy policy = repository.findPolicy(connectionId)
                 .orElseThrow(() -> new IllegalArgumentException("连接不存在"));

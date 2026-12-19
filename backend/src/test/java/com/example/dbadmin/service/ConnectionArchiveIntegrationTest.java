@@ -153,7 +153,7 @@ class ConnectionArchiveIntegrationTest {
         ConnectionResponse source = connections.create(new ConnectionRequest(
                 "mcp-src-" + suffix, "H2", "jdbc:h2:mem:m" + suffix, "sa", "secret", "dev", false), "admin");
         var credential = mcp.createAgent(new McpAgentCreateRequest("agent-" + suffix,
-                List.of(new McpAgentGrant(source.id(), "DATA_WRITE")), false), "admin");
+                List.of(new McpAgentGrant(source.id(), "DATA_WRITE")), false, true), "admin");
 
         ArchiveEnvelope envelope = archives.export(
                 new ArchiveExportRequest(PASSPHRASE, List.of(source.id()), true), "admin");
@@ -176,6 +176,7 @@ class ConnectionArchiveIntegrationTest {
         McpRuntimeConfig.Agent agent = mcp.snapshot().agents().get("agent-" + suffix);
         // 授权挂到了新连接 id 上，档位原样保留。
         assertThat(agent.connectionLevels()).containsExactlyEntriesOf(java.util.Map.of(restoredId, McpAccessLevel.DATA_WRITE));
+        assertThat(agent.allowConnectionManagement()).isTrue();
         // 这是整个功能的目的：AI 客户端里那把 Key 不用换。
         assertThat(mcpKeys.authenticate(credential.credential())).isPresent();
         assertThat(countAudit("MCP_AGENT_IMPORT")).isGreaterThanOrEqualTo(1);

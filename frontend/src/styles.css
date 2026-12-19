@@ -117,7 +117,7 @@ body {
 /*
   antd 的 Tag 用它自己派生的 fontSizeSM，落到 10px —— 低于 --text-xs 这个下限，而这些标签里
   装的正是「开发」「只读」「可就地编辑」这类中文，在 10px 下笔画就糊了。标签在这个界面上到处
-  都是（连接名旁、资源树、对象标题、AI 引用），所以按令牌统一压回下限，而不是逐处覆盖。
+  都是（连接名旁、资源树、对象标题），所以按令牌统一压回下限，而不是逐处覆盖。
 */
 .ant-tag {
   font-size: var(--text-xs);
@@ -2371,6 +2371,16 @@ body.is-resizing-column * {
   width: 200px;
   min-width: 120px;
   flex: 0 1 200px;
+}
+
+/* 尚未创建第一条连接时，页头和 Agent 白名单都要靠占位文字指明操作。 */
+.connection-switcher .connection-select .ant-select-placeholder,
+.mcp-agent-modal .ant-select .ant-select-placeholder {
+  color: var(--text-secondary);
+}
+
+.mcp-agent-modal .ant-switch:not(.ant-switch-checked) {
+  background: var(--text-secondary);
 }
 
 .app-header-toolbar {
@@ -4888,10 +4898,8 @@ form.schema-diff-endpoints {
   gap: var(--space-3);
 }
 
-/* 设置类表单（AI、MCP）：管理抽屉的内容区有 900 多 px 宽，模型名、API Key 一个输入框铺满整行
-   既难读也不像一个表单。限住宽度，下面的用量表、连接共享表照常占满。 */
+/* 限制 MCP 设置表单的宽度，让输入框在管理抽屉中保持易读。 */
 .settings-form { max-width: 640px; }
-
 
 .schema-diff-alert,
 .schema-diff-actions {
@@ -5436,134 +5444,6 @@ form.schema-diff-endpoints {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-}
-.ai-chat-context {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.ai-chat-messages {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ai-chat-empty {
-  margin: auto;
-  max-width: 420px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ai-chat-message {
-  max-width: 92%;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.ai-chat-message.is-user {
-  align-self: flex-end;
-  padding: 9px 12px;
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--primary) 10%, transparent);
-}
-
-.ai-chat-message.is-assistant {
-  align-self: flex-start;
-}
-
-.ai-chat-message .ant-typography {
-  margin-bottom: 0;
-  white-space: pre-wrap;
-}
-
-.ai-chat-code {
-  margin: var(--space-xs) 0;
-  padding: 8px 10px;
-  overflow-x: auto;
-  white-space: pre;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-  font-size: var(--text-sm);
-  line-height: 1.5;
-}
-
-.ai-chat-inline-code {
-  padding: 1px 4px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
-  font-size: var(--text-xs);
-}
-
-.ai-chat-tools {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-left: 4px;
-}
-
-/* 反问：和助手气泡同侧，但用边框区分 —— 这一块是要动手点的，不是读的。 */
-.ai-chat-clarify {
-  align-self: flex-start;
-  max-width: 92%;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  padding: 9px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--surface-subtle);
-}
-
-.ai-chat-phase {
-  padding-left: 4px;
-}
-
-.ai-chat-grounding {
-  margin-top: 4px;
-  min-width: min(520px, 86vw);
-}
-
-.ai-chat-grounding-item {
-  display: grid;
-  grid-template-columns: auto minmax(120px, max-content) 1fr;
-  align-items: center;
-  gap: 6px;
-}
-
-.ai-chat-grounding-item .ant-tag {
-  margin-inline-end: 0;
-}
-
-.ai-chat-composer {
-  border-top: 1px solid var(--border);
-  padding: 12px 16px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ai-chat-send-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
 }
 
 .error-center-trigger { position: fixed; right: var(--space-3); bottom: calc(56px + var(--space-2)); z-index: 900; }

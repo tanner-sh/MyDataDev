@@ -78,7 +78,7 @@ public class McpDatabaseTools {
     @McpTool(
             name = "db_list_connections",
             title = "List authorized database connections",
-            description = "Lists database connections authorized for this agent, including the access level granted on each one. READ_ONLY connections expose query tools only; DATA_WRITE and FULL additionally allow db_execute and db_execute_script. activeScriptTasks reaching scriptConcurrencyLimit means a new db_execute_script on that connection will be rejected until a task finishes." + UNTRUSTED_DATA,
+            description = "Lists authorized connections and agent permissions. Connection management requires allowConnectionManagement independently of SQL access. READ_ONLY permits queries; DATA_WRITE and FULL additionally allow db_execute and db_execute_script. activeScriptTasks reaching scriptConcurrencyLimit means a new db_execute_script on that connection will be rejected until a task finishes." + UNTRUSTED_DATA,
             generateOutputSchema = true,
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true, openWorldHint = true)
     )
@@ -95,7 +95,7 @@ public class McpDatabaseTools {
                         access.levelFor(connection.id()).name(),
                         configuration.snapshot().settings().maxScriptsPerConnection(),
                         scripts.activeScriptCount(connection.id())
-                )).toList()
+                )).toList(), access.principal().allowConnectionManagement(), access.principal().allowProduction()
         ));
     }
 

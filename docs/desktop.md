@@ -15,6 +15,8 @@
 
 ## 桌面数据目录
 
+**升级到元数据库 V34 前，请从托盘退出应用并备份桌面数据目录。** 新版首次启动时会自动删除内置 AI 助手的配置、加密模型密钥、连接共享策略、业务词典和用量记录。MCP 设置、数据库凭据和历史审计记录会保留。
+
 正式桌面版按操作系统保存独立数据：
 
 | 系统 | 默认目录 |
@@ -117,11 +119,11 @@ Linux 构建机还需要 `fakeroot` 和 `rpm`。生成物位于 `desktop/out`；
 
 发版前先更新 [CHANGELOG.md](../CHANGELOG.md)：新增一节对应版本，写清新增、变更、修复，以及**升级注意**（尤其是会让不合规配置启动失败的校验）。发布说明从这里取，而不是让读者去翻 git log。
 
-项目的 `backend/pom.xml`、`frontend/package.json`、`desktop/package.json` 和 `cli/package.json` 版本必须一致。推送同版本标签即可创建 GitHub Release，例如当前版本为 `1.0.2` 时：
+项目的 `backend/pom.xml`、`frontend/package.json`、`desktop/package.json` 和 `cli/package.json` 版本必须一致。推送同版本标签即可创建 GitHub Release，例如当前版本为 `1.0.3` 时：
 
 ```bash
-git tag -a v1.0.2 -m "发布 MyDataDev 1.0.2：<一句话概括这一版>"
-git push origin v1.0.2
+git tag -a v1.0.3 -m "发布 MyDataDev 1.0.3：<一句话概括这一版>"
+git push origin v1.0.3
 ```
 
 标签用附注标签（`-a`），与历史版本保持一致。标签一推送就会触发发布；不要为了改标签强推同名标签，那会把四个平台重新构建一遍，并用字节不同的新文件覆盖已经发布的安装包（`SHA256SUMS` 随之改变）。

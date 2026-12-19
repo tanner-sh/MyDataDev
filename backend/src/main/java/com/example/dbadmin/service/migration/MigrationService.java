@@ -4,8 +4,6 @@ import com.example.dbadmin.api.ApiProblemException;
 import com.example.dbadmin.config.AppProperties;
 import com.example.dbadmin.core.DatabaseDialect;
 import com.example.dbadmin.core.DialectRegistry;
-import com.example.dbadmin.dto.MigrationDtos.AiTranslateObjectRequest;
-import com.example.dbadmin.dto.MigrationDtos.AiTranslateObjectResponse;
 import com.example.dbadmin.dto.MigrationDtos.DialectSupportInfo;
 import com.example.dbadmin.dto.MigrationDtos.MigrationArtifactPage;
 import com.example.dbadmin.dto.MigrationDtos.MigrationAssessRequest;
@@ -42,7 +40,6 @@ import com.example.dbadmin.service.migration.mapping.MigrationAssessor.Migration
 import com.example.dbadmin.service.migration.mapping.MigrationAssessor.ProgramExecutionPlan;
 import com.example.dbadmin.service.migration.mapping.MigrationAssessor.SequenceExecutionPlan;
 import com.example.dbadmin.service.migration.mapping.MigrationAssessor.TableExecutionPlan;
-import com.example.dbadmin.service.migration.mapping.ProgramObjectTranslator;
 import com.example.dbadmin.service.migration.model.CanonicalSchema;
 import com.example.dbadmin.service.migration.model.DbTargetDialect;
 import com.example.dbadmin.service.migration.model.MigrationOptions;
@@ -93,7 +90,6 @@ public class MigrationService {
     private final BackupStorageRegistry storageRegistry;
     private final SchemaIntrospectorRegistry introspectors;
     private final MigrationAssessor assessor;
-    private final ProgramObjectTranslator programTranslator;
     private final MigrationOrchestrator orchestrator;
     private final MigrationVerifier verifier;
     private final MigrationArtifactRepository artifacts;
@@ -114,7 +110,6 @@ public class MigrationService {
             BackupStorageRegistry storageRegistry,
             SchemaIntrospectorRegistry introspectors,
             MigrationAssessor assessor,
-            ProgramObjectTranslator programTranslator,
             MigrationOrchestrator orchestrator,
             MigrationVerifier verifier,
             MigrationArtifactRepository artifacts,
@@ -132,7 +127,6 @@ public class MigrationService {
         this.storageRegistry = storageRegistry;
         this.introspectors = introspectors;
         this.assessor = assessor;
-        this.programTranslator = programTranslator;
         this.orchestrator = orchestrator;
         this.verifier = verifier;
         this.artifacts = artifacts;
@@ -360,9 +354,7 @@ public class MigrationService {
         }
 
         String planToken = UUID.randomUUID().toString();
-        boolean aiAvail = !"EXPORT_ARTIFACT".equals(mode)
-                && programTranslator.isAiAvailable(sourceConnId, request.targetConnectionId(), actor);
-        MigrationPlan plan = assessor.assess(planToken, mode, schema, targetDialect, resolvedTargetSchema, options, aiAvail, targetSchemaExists);
+        MigrationPlan plan = assessor.assess(planToken, mode, schema, targetDialect, resolvedTargetSchema, options, targetSchemaExists);
 
         preparedPlans.put(planToken, new PreparedPlan(
                 planToken, Instant.now().plus(PLAN_TTL_MINUTES, ChronoUnit.MINUTES),
@@ -432,32 +424,6 @@ public class MigrationService {
         writer.flush();
     }
 
-    /** 按需调用既有 AI 框架转译单个跨方言可编程对象并试编译校验。 */
-    public AiTranslateObjectResponse aiTranslateObject(AiTranslateObjectRequest request, String actor) throws Exception {
-        PreparedPlan prepared = requireValidPlan(request.planToken());
-        MigrationPlan plan = prepared.plan();
-        if (plan.targetDialect() == null) {
-            throw new IllegalArgumentException("仅导出模式不需要目标方言对象转译。");
-        }
-        ProgramExecutionPlan targetObj = plan.programObjects().stream()
-                .filter(p -> p.key().equalsIgnoreCase(request.objectKey()))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("计划中未找到对象：" + request.objectKey()));
-
-        AiTranslateObjectResponse resp = programTranslator.translateWithAi(
-                plan.sourceDialect(), plan.targetDialect(),
-                prepared.sourceConnectionId(), prepared.targetConnectionId(),
-                plan.targetSchema(), targetObj.sourceObject(), targetObj.targetName(), actor
-        );
-        if (prepared.targetConnectionId() != null) {
-            audit.onConnection(actor, "MIGRATION_AI_TRANSLATE", prepared.targetConnectionId(), targetObj.key(),
-                    "compiled=" + resp.compiled());
-        } else {
-            audit.global(actor, "MIGRATION_AI_TRANSLATE", targetObj.key(), "compiled=" + resp.compiled());
-        }
-        return resp;
-    }
-
     /** 基于已评估的 {@code planToken} 启动后台迁移任务。 */
     public MigrationJob start(MigrationStartRequest request, String actor, Long ownerUserId) throws Exception {
         PreparedPlan prepared = requireValidPlan(request.planToken());
@@ -468,8 +434,7 @@ public class MigrationService {
             MigrationOptions updatedOpts = request.options().normalized(
                     properties.getMigration().getDefaultConcurrency(), properties.getMigration().getMaxConcurrency());
             plan = assessor.assess(prepared.planToken(), plan.mode(), plan.sourceSchema(),
-                    plan.targetDialect(), plan.targetSchema(), updatedOpts,
-                    plan.response().aiTranslationAvailable(), prepared.targetSchemaExists());
+                    plan.targetDialect(), plan.targetSchema(), updatedOpts, prepared.targetSchemaExists());
         }
         if (!plan.response().canExecute()) {
             throw new ApiProblemException(HttpStatus.BAD_REQUEST, "MIGRATION_BLOCKED",

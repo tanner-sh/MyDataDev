@@ -103,9 +103,8 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header Forwarded "";
         proxy_set_header X-Forwarded-Proto $scheme;
-        # SQL 执行、备份与恢复都是长请求；MCP、后台任务进度（/api/restores/operations/stream）
-        # 与 AI 回答（/api/ai/sql/*/stream）是流式响应，proxy_buffering off 对它们是必需的，
-        # 否则界面收不到实时进度，AI 回答会一直空着直到整段生成完。
+        # SQL 执行、备份与恢复可能耗时较长。关闭代理缓冲，让 MCP 和后台任务进度
+        # （/api/restores/operations/stream）实时送达客户端。
         proxy_read_timeout 7200s;
         proxy_send_timeout 7200s;
         proxy_buffering off;
@@ -140,6 +139,7 @@ APP_CORS_ALLOWED_ORIGIN_PATTERNS=https://db.example.com
 导出时勾选「同时导出 MCP 配置」，归档会带上 MCP 全局上限与全部 Agent。从 Web 换到桌面版（或反过来）时，**AI 客户端里的 Key 不用换，只需要改地址**：
 
 - Agent 的 Key 在服务端只存 BCrypt 哈希，不依赖本机主密钥，所以原样带过去后同一把 Key 在目标端照样有效。原始 Key 不在归档里。
+- Agent 的连接管理权限会随归档迁移。旧归档缺少此字段时默认关闭。请核对目标端的网络访问范围，开启此权限的 Agent 即使白名单为空也可以测试和创建连接。
 - 授权按**连接名**记录，导入时重新挂到这次新建的连接上；只带同时导出的那些连接的授权。
 - 因重名被跳过的连接，授权**不会**挂到本机那条同名连接上（同名不代表是同一个库），导入结果会逐条列出没挂上的授权。
 - 本机已有同名 Agent 时跳过，不覆盖 —— 覆盖会让本机那个 Agent 的 Key 立刻失效。
@@ -159,7 +159,7 @@ Web 模式与桌面模式的安全模型不同，部署前必须确认：
 - `ADMIN` 可管理账号、用户组和连接访问策略；`OPERATOR` 只能使用被授权的连接与功能。停用用户、修改角色/用户名或重置密码会使该用户已有会话在下一次请求时失效。
 - HTTPS 终止在反向代理时设置 `APP_AUTH_COOKIE_SECURE=true`。只有外层已经提供可靠身份认证且网络完全可信时，才可显式设置 `APP_AUTH_MODE=DISABLED`。
 - **不要把 `/api` 或 `/mcp` 直接暴露到公网。** 跨主机访问一律使用 HTTPS。
-- `/mcp` 由 Agent API Key 认证，工具全部只读，但仍受连接白名单和生产连接授权约束，详见 [MCP Server 说明](mcp-server.md)。
+- `/mcp` 由 Agent API Key 认证。SQL 访问档位按连接授予，连接管理和生产权限按 Agent 单独开启，详见 [MCP Server 说明](mcp-server.md)。
 - 应用层的生产确认与只读连接保护不能替代数据库权限，目标库仍应使用最小权限账号。
 - H2 控制台在 `web` profile 下是关闭的，不要为了排查问题把它打开。
 
@@ -203,6 +203,8 @@ export APP_AUDIT_ALERT_SIGNING_SECRET='<shared-secret>'
 Webhook 使用 `X-MyDataDev-Signature-256: sha256=<HMAC>` 验签。发送失败只写应用日志，不会让已经完成的数据库操作回滚。
 
 ## 升级
+
+**V34 会永久删除内置 AI 助手的五张表。** 清理范围包括 `ai_settings`（含加密的模型 API Key）、`ai_connection_policy`、`ai_business_glossary`、`ai_glossary_gap` 和 `ai_usage_daily`。MCP 设置、数据库连接凭据及历史审计记录会保留。独立部署静态资源时，请同步更新前端，旧版调用的 `/api/ai/**` 和 `/api/migrations/ai-translate` 接口已移除。
 
 1. 停止旧进程。
 2. 备份数据目录；已采用文件密钥的版本还要备份 `./secrets`。

@@ -173,7 +173,7 @@ export function ConnectionArchivePanel({
               </Checkbox>
               <div>
                 <Text type="secondary">
-                  Agent 的 Key 以哈希形式随归档带走，导入后 AI 客户端不用换 Key，只需改地址。只带上述连接的授权；允许的 Origin 不导出。
+                  Agent 的 Key 以哈希形式随归档带走，导入后 AI 客户端不用换 Key，只需改地址。只带上述连接的授权，Agent 的连接管理权限一并保留。允许的 Origin 不导出。
                 </Text>
               </div>
             </div>
@@ -236,7 +236,7 @@ export function ConnectionArchivePanel({
               />
             </div>
             <Checkbox checked={importMcp} onChange={(event) => setImportMcp(event.target.checked)}>
-              归档里有 MCP 配置时一并导入（同名 Agent 跳过，不覆盖本机的）
+              导入归档中的 MCP 配置（含连接管理权限，跳过同名 Agent）
             </Checkbox>
             {result && <Alert type="success" showIcon title={archiveImportSummary(result)} />}
             {result?.mcp && (

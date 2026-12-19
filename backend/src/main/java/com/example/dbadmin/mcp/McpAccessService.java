@@ -1,8 +1,10 @@
 package com.example.dbadmin.mcp;
 
+import com.example.dbadmin.api.ApiProblemException;
 import com.example.dbadmin.dto.ApiDtos.ConnectionResponse;
 import com.example.dbadmin.model.DbConnection;
 import com.example.dbadmin.service.ConnectionService;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,15 @@ public class McpAccessService {
         return connections.list().stream()
                 .filter(connection -> allowed(principal, connection.id(), connection.environment()))
                 .toList();
+    }
+
+    public McpAgentPrincipal requireConnectionManagement() {
+        McpAgentPrincipal agent = principal();
+        if (!agent.allowConnectionManagement()) {
+            throw new ApiProblemException(HttpStatus.FORBIDDEN, "CONNECTION_MANAGEMENT_DENIED",
+                    "当前 Agent 未获连接管理权限，请由管理员在 MCP 设置中单独开启。");
+        }
+        return agent;
     }
 
     public DbConnection requireConnection(long connectionId) {
@@ -77,7 +88,7 @@ public class McpAccessService {
 
     private boolean allowed(McpAgentPrincipal principal, long connectionId, String environment) {
         if (!principal.connectionIds().contains(connectionId)) return false;
-        return !"prod".equalsIgnoreCase(environment) || principal.allowProduction();
+        return principal.allowProduction() || !("prod".equalsIgnoreCase(environment) || "production".equalsIgnoreCase(environment));
     }
 
     private IllegalArgumentException unavailable() {

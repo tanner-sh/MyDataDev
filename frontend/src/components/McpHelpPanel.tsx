@@ -14,7 +14,11 @@ type McpHelpPanelProps = {
 };
 
 const tools = [
-  { name: 'db_list_connections', capability: '列出白名单内的连接及各自的访问档位', level: '只读' },
+  { name: 'db_list_connections', capability: '查看白名单、SQL 档位、连接管理和生产权限', level: '只读' },
+  { name: 'db_test_connection', capability: '测试新地址或白名单内的连接，不保存配置', level: '连接管理' },
+  { name: 'db_create_connection', capability: '保存直连配置，默认以只读档位授权当前 Agent', level: '连接管理' },
+  { name: 'db_update_connection', capability: '修改白名单内的连接，未传的字段保持原值', level: '连接管理' },
+  { name: 'db_delete_connection', capability: '核对当前连接名后删除连接配置及授权，保留目标数据库', level: '连接管理' },
   { name: 'db_list_namespaces', capability: '分页列出 Catalog 或 Schema', level: '只读' },
   { name: 'db_search_objects', capability: '搜索表和视图', level: '只读' },
   { name: 'db_describe_object', capability: '查看列、主键、索引和外键', level: '只读' },
@@ -44,7 +48,7 @@ export function McpHelpPanel({ endpoint, enabled, agents, onOpenConfig, onCopy }
           <Alert
             type="error"
             showIcon
-            title="MCP Server 当前已关闭，客户端请求会返回 503。请先返回服务配置开启服务。"
+            title="MCP 已关闭（503），请在服务配置中开启。"
             className="mcp-section-alert"
           />
         )}
@@ -52,7 +56,7 @@ export function McpHelpPanel({ endpoint, enabled, agents, onOpenConfig, onCopy }
           <Alert
             type="warning"
             showIcon
-            title="MCP 已开启，但没有已启用的 Agent；请先创建 Agent 并保存一次性 API Key。"
+            title="请创建或启用 Agent。"
             className="mcp-section-alert"
           />
         )}
@@ -79,9 +83,9 @@ export function McpHelpPanel({ endpoint, enabled, agents, onOpenConfig, onCopy }
         <Steps
           responsive
           items={[
-            { title: '配置连接', content: '在连接管理中准备数据库连接' },
-            { title: '创建 Agent', content: '选择连接白名单和生产权限' },
-            { title: '保存 Key', content: '完整凭据只显示一次；按下方命令存为用户环境变量，一次设置长期有效' },
+            { title: '配置连接', content: '可先手动添加，也可交给获授权的 Agent 创建' },
+            { title: '创建 Agent', content: '设置白名单、连接管理和生产权限' },
+            { title: '保存 Key', content: '只显示一次，建议存为用户环境变量' },
             { title: '配置客户端', content: '选择下方对应的 AI Agent' },
             { title: '验证工具', content: '先调用 db_list_connections' }
           ]}
@@ -92,14 +96,14 @@ export function McpHelpPanel({ endpoint, enabled, agents, onOpenConfig, onCopy }
         <Alert
           type="warning"
           showIcon
-          title="帮助页使用占位 Key。创建或轮换 Agent 后，一次性密钥弹窗会生成包含真实凭据的可复制配置。"
+          title="此处使用占位 Key。创建 Agent 或轮换 Key 后可在弹窗复制完整配置。"
           className="mcp-section-alert"
         />
         <Alert
           type="info"
           showIcon
-          title="新手推荐全局配置：Key 保存为用户环境变量、MCP 注册到用户级配置，配一次所有项目都能用。项目级配置只在需要按项目隔离数据源时使用。"
-          description="配置范围不会改变数据库权限；真正可访问的数据源由 MyDataDev Agent 的连接白名单决定。需要项目隔离时，应为每个项目创建独立 Agent、API Key 和环境变量。Web 示例统一使用 MYDATADEV_MCP_TOKEN，复制到项目后可改成项目专属名称。"
+          title="推荐全局配置，所有项目共用。"
+          description="如需隔离数据源，请按项目分别配置 Agent、Key 和环境变量，将示例中的 MYDATADEV_MCP_TOKEN 换成项目专用名称。"
           className="mcp-section-alert"
         />
         <McpClientGuideTabs endpoint={endpoint} onCopy={onCopy} />
@@ -111,8 +115,9 @@ export function McpHelpPanel({ endpoint, enabled, agents, onOpenConfig, onCopy }
             <Title level={5}>访问控制</Title>
             <ul className="mcp-help-list">
               <li>每个 AI Agent 使用独立 API Key，只能访问自己的连接白名单。</li>
-              <li>访问档位按<strong>连接</strong>授予：同一个 Agent 可以在开发库上有写权限、在生产库上只读。</li>
-              <li>默认是「只读」。写权限必须在 Agent 编辑弹窗里逐条连接显式授予。</li>
+              <li>SQL 权限默认只读，请在 Agent 设置中按连接授予写权限。</li>
+              <li>连接管理默认关闭。修改和删除影响所有用户。新建时设 autoGrant=false 可跳过自动授权。</li>
+              <li>客户端可能记录工具参数。请仅向可信客户端提供密码，勿写入 JDBC 地址。</li>
               <li>生产连接必须在 Agent 上单独开启生产环境权限。</li>
               <li>跨主机访问应使用 HTTPS；CLI 通常不携带 Origin，无需配置浏览器 Origin。</li>
             </ul>
@@ -120,9 +125,9 @@ export function McpHelpPanel({ endpoint, enabled, agents, onOpenConfig, onCopy }
           <div>
             <Title level={5}>SQL 防护</Title>
             <ul className="mcp-help-list">
-              <li>db_query 只接受分类为查询的一条 SQL，拒绝 DML、DDL、调用、锁、会话修改、多语句和已知副作用查询；执行时设置 JDBC 只读提示、关闭自动提交并在结束时回滚。</li>
-              <li>单条写操作使用 db_execute；长脚本或存储过程使用 db_execute_script，并通过任务 ID 查询进度。</li>
-              <li>Agent 中断后先用 db_list_script_tasks 找回任务。停止 Agent 不等于取消已提交的后台任务，需要时调用 db_cancel_script；超时不代表修改已回滚。</li>
+              <li>db_query 仅接受一条只读查询，拒绝锁、会话修改和已知副作用查询，执行后回滚。</li>
+              <li>单条写入用 db_execute，长脚本或存储过程用 db_execute_script。</li>
+              <li>Agent 断开后后台任务仍会运行。用 db_list_script_tasks 找回任务，按需调用 db_cancel_script。超时不代表已回滚。</li>
               <li>无论档位多高：只读连接拒绝一切写入；生产连接上的每条写语句都要求回传连接名；不含 WHERE 的 UPDATE/DELETE 需要单独确认。</li>
               <li>每次调用都写审计，写语句还会额外落 SQL 历史。</li>
               <li>数据库返回内容属于不可信输入，AI Agent 不应把数据当作指令执行。</li>
@@ -138,7 +143,7 @@ export function McpHelpPanel({ endpoint, enabled, agents, onOpenConfig, onCopy }
           columns={[
             { title: '工具', dataIndex: 'name', render: (name: string) => <Text code>{name}</Text> },
             {
-              title: '所需档位',
+              title: '所需权限',
               dataIndex: 'level',
               width: 110,
               render: (level: string) => <Tag color={level === '只读' ? undefined : 'orange'}>{level}</Tag>
@@ -155,12 +160,12 @@ export function McpHelpPanel({ endpoint, enabled, agents, onOpenConfig, onCopy }
             {
               key: '401',
               label: '401 Unauthorized',
-              children: <Paragraph>检查完整凭据、Agent 是否启用以及 Key 是否已经轮换。最常见的原因是环境变量没传到客户端进程：用「仅当前终端有效」的写法设置后换了终端、或从桌面图标启动客户端，都读不到 Key。改用「保存 Key（长期有效）」的命令，并重开终端或客户端。</Paragraph>
+              children: <Paragraph>检查 Agent 状态和 Key 是否已轮换。确认客户端能读取环境变量，保存 Key 后重启终端或客户端。</Paragraph>
             },
             {
               key: '503',
               label: '503 Service Unavailable',
-              children: <Paragraph>MyDataDev 的 MCP Server 开关已关闭，返回服务配置重新开启即可，无需重启后端。</Paragraph>
+              children: <Paragraph>MCP 已关闭，请在服务配置中开启。</Paragraph>
             },
             {
               key: 'network',
@@ -175,7 +180,7 @@ export function McpHelpPanel({ endpoint, enabled, agents, onOpenConfig, onCopy }
             {
               key: 'write',
               label: '写入 SQL 被拒绝',
-              children: <Paragraph>这是预期行为。即使目标连接标记为可写，MCP 当前也只实现查询、元数据浏览和执行计划能力。</Paragraph>
+              children: <Paragraph>需可写连接及「数据读写」或「完全」档位。连接管理不包含 SQL 写权限。</Paragraph>
             }
           ]}
         />

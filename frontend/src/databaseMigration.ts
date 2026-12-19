@@ -112,11 +112,11 @@ export function withProgramObjectOverride(
   targetSql: string
 ): MigrationOptions {
   const next = { ...options.programObjectOverrides };
-  const trimmed = targetSql.trim();
-  if (!trimmed) {
+  if (!targetSql.trim()) {
     delete next[objectKey];
   } else {
-    next[objectKey] = trimmed;
+    // 受控文本框逐字更新，保留刚输入的空格和换行，提交后由后端去掉首尾空白。
+    next[objectKey] = targetSql;
   }
   return { ...options, programObjectOverrides: next };
 }

@@ -641,6 +641,7 @@ export type McpAgent = {
   agentId: string;
   enabled: boolean;
   allowProduction: boolean;
+  allowConnectionManagement: boolean;
   grants: McpAgentGrant[];
   createdAt: string;
   updatedAt: string;
@@ -869,155 +870,6 @@ export type DataDiffResponse = {
   warnings: string[];
 };
 
-export type AiProvider = 'ANTHROPIC' | 'OPENAI_COMPATIBLE';
-export type AiEffort = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH' | 'MAX';
-/** 一条连接允许发给模型的内容范围；默认 NONE，没授权就连表名都取不到。 */
-export type AiSchemaSharing = 'NONE' | 'STRUCTURE' | 'STRUCTURE_AND_SAMPLE';
-
-export type AiSettings = {
-  enabled: boolean;
-  provider: AiProvider;
-  baseUrl?: string | null;
-  model: string;
-  effort: AiEffort;
-  /** 后端只说 Key 配没配，永远不回传密文。 */
-  apiKeyConfigured: boolean;
-  /** 每天全站的 token 上限，0 表示不限制。 */
-  dailyTokenBudget: number;
-  /** 每天每人的 token 上限，0 表示不限制。 */
-  userDailyTokenBudget: number;
-};
-
-/** token 用量与预算。额度按服务器本地自然日计，跨零点清零。 */
-export type AiUsage = {
-  dailyTokenBudget: number;
-  userDailyTokenBudget: number;
-  usedToday: number;
-  usedTodayByCaller: number;
-  days: number;
-  daily: AiUsageDay[];
-  actors: AiUsageActor[];
-};
-
-export type AiUsageDay = {
-  day: string;
-  requests: number;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-};
-
-export type AiUsageActor = { actor: string; requests: number; tokens: number };
-
-export type AiConnectionPolicy = {
-  connectionId: number;
-  connectionName: string;
-  dbType: string;
-  environment: string;
-  production: boolean;
-  sharing: AiSchemaSharing;
-  sampleRowLimit: number;
-};
-
-/** 从表注释推出的候选词条；管理员挑选后并入词典，不会自动落库。 */
-export type AiGlossarySuggestion = {
-  term: string;
-  aliases: string[];
-  objectNames: string[];
-  description?: string | null;
-  usageCount: number;
-};
-
-export type AiGlossarySuggestions = {
-  suggestions: AiGlossarySuggestion[];
-  /** 连注释都没有的对象：给不出候选词，但正是 AI 最找不到的那批。 */
-  uncommentedObjects: string[];
-};
-
-/** AI 搜过、这个库里什么都没搜到的业务词。注释推不出的那半份词典只能从真实提问里采。 */
-export type AiGlossaryGap = {
-  term: string;
-  hits: number;
-  lastSeenAt?: string | null;
-};
-
-export type AiGlossaryEntry = {
-  id: number;
-  term: string;
-  aliases: string[];
-  objectNames: string[];
-  description?: string | null;
-};
-
-/**
- * 一次执行计划的现场：跑的是哪条 SQL、计划长什么样、确定性规则已经看出了什么。
- *
- * findings 来自 explainInsights.ts，一并发过去是为了让模型在它们之上解释与给建议，
- * 而不是重新判断一遍「这是不是全表扫描」。
- */
-export type AiExecutionPlan = { sql: string; plan: string; findings?: string | null };
-
-export type AiGroundingReference = {
-  kind: 'TABLE' | 'COLUMN' | 'FOREIGN_KEY' | 'QUERY_HISTORY';
-  label: string;
-  detail?: string | null;
-};
-
-export type AiGroundingReport = {
-  validated: boolean;
-  validationMessage: string;
-  references: AiGroundingReference[];
-};
-
-/** 一次执行失败的现场；SQL 与错误原文在后端按不可信数据框定后才进入模型。 */
-export type AiExecutionFailure = {
-  sql: string;
-  errorMessage: string;
-};
-
-/** 一次执行成功但结果可疑的现场；只带计数，不带数据行。 */
-export type AiExecutionOutcome = {
-  sql: string;
-  shape: string;
-};
-
-export type AiChatMessage = {
-  role: 'USER' | 'ASSISTANT';
-  text: string;
-  grounding?: AiGroundingReport | null;
-  /** 这一轮是反问时带上问题与可点选项。 */
-  question?: AiClarifyQuestion | null;
-};
-
-/**
- * 模型的反问。
- *
- * 选项可以为空：「你指哪张客户表」给得出选项，「这个订单号是多少」给不出，
- * 强行要求只会让模型编造几个。
- */
-export type AiClarifyQuestion = {
-  question: string;
-  options: { label: string; detail?: string | null }[];
-};
-
-export type AiConversation = {
-  id: string;
-  connectionId: number;
-  schemaName: string;
-  messages: AiChatMessage[];
-};
-
-export type AiProbeResult = {
-  ok: boolean;
-  provider: string;
-  model: string;
-  latencyMs: number;
-  message: string;
-};
-
-/** AI 可用性快照：功能开没开、哪些连接被授权了。不含任何配置细节。 */
-export type AiStatus = { enabled: boolean; sharedConnectionIds: number[]; sampledConnectionIds: number[] };
-
 /** 一条定时导出任务。`zoneId` 是后端算出的生效时区，`scheduleZone` 为空时回落到服务端默认值。 */
 export type ScheduledExportTask = {
   id: number;
@@ -1207,7 +1059,6 @@ export type ProgramObjectAssessment = {
   translationMode: string;
   sourceSql: string;
   targetSql: string;
-  aiAssisted: boolean;
   dependencies: string[];
   findings: AssessmentFinding[];
 };
@@ -1236,20 +1087,11 @@ export type MigrationAssessmentResponse = {
   createSchemaSql?: string[];
   sameFamily: boolean;
   canExecute: boolean;
-  aiTranslationAvailable: boolean;
   summary: MigrationAssessmentSummary;
   tables: TableAssessment[];
   programObjects: ProgramObjectAssessment[];
   globalFindings: AssessmentFinding[];
   effectiveOptions: MigrationOptions;
-};
-
-export type AiTranslateObjectResponse = {
-  objectKey: string;
-  targetSql: string;
-  compiled: boolean;
-  compileMessage: string;
-  notes: string[];
 };
 
 export type MigrationArtifact = {

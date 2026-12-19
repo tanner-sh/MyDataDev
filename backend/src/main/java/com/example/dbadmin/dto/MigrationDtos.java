@@ -82,7 +82,6 @@ public final class MigrationDtos {
             String translationMode,
             String sourceSql,
             String targetSql,
-            boolean aiAssisted,
             List<String> dependencies,
             List<AssessmentFinding> findings
     ) {
@@ -113,7 +112,6 @@ public final class MigrationDtos {
             List<String> createSchemaSql,
             boolean sameFamily,
             boolean canExecute,
-            boolean aiTranslationAvailable,
             AssessmentSummary summary,
             List<TableAssessment> tables,
             List<ProgramObjectAssessment> programObjects,
@@ -138,21 +136,6 @@ public final class MigrationDtos {
     public record MigrationVerifyRequest(
             String verifyLevel,
             List<String> tables
-    ) {
-    }
-
-    public record AiTranslateObjectRequest(
-            @NotBlank String planToken,
-            @NotBlank String objectKey
-    ) {
-    }
-
-    public record AiTranslateObjectResponse(
-            String objectKey,
-            String targetSql,
-            boolean compiled,
-            String compileMessage,
-            List<String> notes
     ) {
     }
 

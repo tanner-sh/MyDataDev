@@ -67,15 +67,20 @@ public final class McpAdminDtos {
 
     public record McpAgentCreateRequest(
             @NotBlank @Size(max = 64) String agentId,
-            @NotNull @Size(min = 1, max = 200) List<@NotNull McpAgentGrant> grants,
-            boolean allowProduction
+            @NotNull @Size(max = 200) List<@NotNull McpAgentGrant> grants,
+            boolean allowProduction,
+            boolean allowConnectionManagement
     ) {
+        public McpAgentCreateRequest(String agentId, List<McpAgentGrant> grants, boolean allowProduction) {
+            this(agentId, grants, allowProduction, false);
+        }
     }
 
     public record McpAgentUpdateRequest(
             boolean enabled,
-            @NotNull @Size(min = 1, max = 200) List<@NotNull McpAgentGrant> grants,
-            boolean allowProduction
+            @NotNull @Size(max = 200) List<@NotNull McpAgentGrant> grants,
+            boolean allowProduction,
+            boolean allowConnectionManagement
     ) {
     }
 
@@ -84,6 +89,7 @@ public final class McpAdminDtos {
             String agentId,
             boolean enabled,
             boolean allowProduction,
+            boolean allowConnectionManagement,
             List<McpAgentGrant> grants,
             Instant createdAt,
             Instant updatedAt
