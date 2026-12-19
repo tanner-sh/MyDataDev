@@ -66,6 +66,17 @@ describe('databaseMigration pure helpers', () => {
     expect(prog.programObjectOverrides['VIEW:V_DOCS']).toBe('CREATE VIEW v_docs AS SELECT 1');
   });
 
+  it('手写目标 DDL 时保留单词间的空格和换行，清空后移除覆写', () => {
+    const key = 'PROCEDURE:ADD_ITEM';
+    let options = createInitialMigrationForm().options;
+    const ddl = 'CREATE PROCEDURE add_item()\nBEGIN\n  SELECT 1;\nEND';
+    for (const char of ddl) {
+      options = withProgramObjectOverride(options, key, (options.programObjectOverrides[key] ?? '') + char);
+    }
+    expect(options.programObjectOverrides[key]).toBe(ddl);
+    expect(withProgramObjectOverride(options, key, '  ').programObjectOverrides[key]).toBeUndefined();
+  });
+
   it('字节与任务运行态格式化正确', () => {
     expect(formatMigrationBytes(0)).toBe('0 B');
     expect(formatMigrationBytes(1536)).toBe('1.5 KB');
@@ -88,7 +99,6 @@ describe('databaseMigration pure helpers', () => {
       createSchemaSql: ['CREATE DATABASE IF NOT EXISTS `new_biz_db` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin'],
       sameFamily: false,
       canExecute: true,
-      aiTranslationAvailable: false,
       summary: {
         tableCount: 0, sequenceCount: 0, programObjectCount: 0,
         estimatedTotalRows: 0, estimatedTotalBytes: 0,

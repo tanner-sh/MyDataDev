@@ -72,13 +72,13 @@ class ConnectionAccessIntegrationTest {
         assertThat(connectionIds(owner)).contains(connectionId);
         assertThat(connectionIds(reader)).doesNotContain(connectionId);
 
-        mvc.perform(post("/api/ai/sql/chat/stream")
+        mvc.perform(post("/api/sql/execute")
                         .session(reader.session()).cookie(reader.csrfCookie())
                         .header("X-XSRF-TOKEN", reader.csrfToken())
                         .contentType("application/json")
                         .content(mapper.writeValueAsString(Map.of(
                                 "connectionId", connectionId,
-                                "message", "查询用户"
+                                "sql", "SELECT 1", "maxRows", 10
                         ))))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("CONNECTION_ACCESS_DENIED"));

@@ -1,17 +1,13 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Divider, Dropdown, Empty, Input, Layout, Modal, Popover, Segmented, Select, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
-import { BookOutlined, BranchesOutlined, BulbOutlined, CheckOutlined, CloseCircleFilled, CodeOutlined, CopyOutlined, DownOutlined, ExportOutlined, FileTextOutlined, FormatPainterOutlined, FullscreenExitOutlined, FullscreenOutlined, FundProjectionScreenOutlined, HistoryOutlined, InfoCircleOutlined, MoreOutlined, PlayCircleOutlined, ProfileOutlined, SaveOutlined, StopOutlined, UpOutlined, QuestionCircleOutlined
-} from '@ant-design/icons';
+import { Alert, Button, Divider, Dropdown, Empty, Input, Layout, Popover, Segmented, Select, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { BookOutlined, BranchesOutlined, CheckOutlined, CloseCircleFilled, CodeOutlined, CopyOutlined, DownOutlined, ExportOutlined, FileTextOutlined, FormatPainterOutlined, FullscreenExitOutlined, FullscreenOutlined, FundProjectionScreenOutlined, HistoryOutlined, InfoCircleOutlined, MoreOutlined, PlayCircleOutlined, ProfileOutlined, SaveOutlined, StopOutlined, UpOutlined } from '@ant-design/icons';
 import type { MenuProps } from 'antd';
-import type { AiExecutionFailure, AiExecutionOutcome, AiExecutionPlan, Connection, ExportFormat, SqlCommandView, SqlPageNavigation, SqlStatementResult, SqlTab, WorkspaceStatus } from '../types';
-import { resultShape, resultShapeText } from '../aiResultShape';
+import type { Connection, ExportFormat, SqlCommandView, SqlPageNavigation, SqlStatementResult, SqlTab, WorkspaceStatus } from '../types';
 import { ResultGrid } from './ResultGrid';
 import { PaneResizer } from './PaneResizer';
 import { WorkspaceStatusBar } from './WorkspaceStatusBar';
 import { SqlEditorSurface } from './SqlEditorSurface';
 import { ExplainInsightsPanel } from './ExplainInsightsPanel';
-import { explainFindingsText, explainPlanText, type ExplainFinding } from '../explainInsights';
-import { chartCandidateText, resultPreviewText } from '../aiResultPreview';
 import { nextResultPaneMode, sqlStatementResultLabel, type ResultPaneMode } from '../sqlResultWorkspace';
 import { resolveEditorSplitRatio } from '../editorSplit';
 import type { ResultEditCommit } from '../resultEditing';
@@ -21,7 +17,6 @@ import { useStableEvent } from '../hooks/useStableEvent';
 import { HeaderDock, useHeaderDocked } from './HeaderDock';
 import { isMacPlatform, SHORTCUT_HINTS, shortcutKeycap } from '../keyboardShortcuts';
 import { hasAnyConnectionPermission, hasConnectionPermission } from '../accessControl';
-import type { AiAskRequest } from './AiAssistantPanel';
 import { ScriptExecutionLog } from './ScriptExecutionLog';
 import { PanelLoading } from './PanelState';
 import { commandOptionsLabel, effectiveCommandOptions, isCommandTab, supportsScriptTransaction, type CommandWindowOptions } from '../commandWindow';
@@ -31,28 +26,14 @@ import { customDelimiterProblem, DELIMITER_MODE_OPTIONS, type SqlDelimiterMode, 
 const macPlatform = isMacPlatform();
 // 命令窗口只在跑过一次命令之后才出现：懒加载，不进可输入工作台的静态依赖。
 const CommandConsole = lazy(() => import('./CommandConsole').then((module) => ({ default: module.CommandConsole })));
-// AI 抽屉只在真的问了一次之后才需要，懒加载它才不会把这条链拉进 SQL 工作台的首屏预算。
-const AiAssistantPanel = lazy(() => import('./AiAssistantPanel').then((module) => ({ default: module.AiAssistantPanel })));
-const AiSqlChatPanel = lazy(() => import('./AiSqlChatPanel').then((module) => ({ default: module.AiSqlChatPanel })));
 
 const { Header } = Layout;
 const { Text } = Typography;
 const MIN_EDITOR_HEIGHT = 120;
 const MIN_RESULTS_HEIGHT = 240;
 const RESIZER_HEIGHT = 5;
-/** 与后端 AiAssistantService.MAX_DOCUMENT_TABLES 一致：再多就该分几次写。 */
-const MAX_DOCUMENT_TABLES = 20;
-
-export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvailable, aiSampleAllowed, schemaTables, onOpenSqlInNewTab, selected, activeSchema, namespaceKind, schemaOptions, onSchemaChange, unavailableReason, sessionConnectionId, tabs, activeTabId, activeTab, status, loading, cancelling, cancellable, historyLoading, pagingResultKey, themeMode, editorSplitRatio, editorSplitRatioTouched, onEditorSplitRatioChange, onOpenInCommandTab, onSqlChange, onEditorMount, completionSource, onResolveUnknownObjects, onDefinitionProbe, onDefinitionActivate, onFormat, onExplain, onExecute, onCancel, onExport, onOpenHistory, onSqlFileSelect, onOpenSqlFileTasks, onOpenSnippets, onSaveSnippet, onResultTabChange, onResultPageChange, onPreviewResultEdits, onCommitResultEdits, transactionState, onBeginTransaction, onFinishTransaction, scriptTransactionMode, scriptEndAction, onScriptTransactionModeChange, onScriptEndActionChange, onDelimiterChange, onExecuteCommand, onCommandOptionsChange, onLocateCommandLines, onCloseCommand, onCommandFinished }: {
+export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, selected, activeSchema, namespaceKind, schemaOptions, onSchemaChange, unavailableReason, sessionConnectionId, tabs, activeTabId, activeTab, status, loading, cancelling, cancellable, historyLoading, pagingResultKey, themeMode, editorSplitRatio, editorSplitRatioTouched, onEditorSplitRatioChange, onOpenInCommandTab, onSqlChange, onEditorMount, completionSource, onResolveUnknownObjects, onDefinitionProbe, onDefinitionActivate, onFormat, onExplain, onExecute, onCancel, onExport, onOpenHistory, onSqlFileSelect, onOpenSqlFileTasks, onOpenSnippets, onSaveSnippet, onResultTabChange, onResultPageChange, onPreviewResultEdits, onCommitResultEdits, transactionState, onBeginTransaction, onFinishTransaction, scriptTransactionMode, scriptEndAction, onScriptTransactionModeChange, onScriptEndActionChange, onDelimiterChange, onExecuteCommand, onCommandOptionsChange, onLocateCommandLines, onCloseCommand, onCommandFinished }: {
   draftSaveState?: string;
-  /** AI 功能是否对当前连接可用；关掉或未授权时相关入口整个不出现。 */
-  aiAvailable: boolean;
-  /** 这条连接是否开了样本档：只有开了才允许把查询结果发给模型解读。 */
-  aiSampleAllowed: boolean;
-  /** 当前命名空间已加载的表名，供「AI 数据字典」挑选。 */
-  schemaTables: string[];
-  /** AI 生成的 SQL 开在新标签页，不覆盖用户手里正在写的那一条。 */
-  onOpenSqlInNewTab: (sql: string, title: string) => void;
   selected: Connection | null;
   activeSchema?: string;
   namespaceKind?: 'SCHEMA' | 'CATALOG';
@@ -122,20 +103,12 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
   onFinishTransaction: (commit: boolean) => void;
 }) {
   const canQuery = Boolean(selected && hasConnectionPermission(selected, 'QUERY'));
-  const aiQueryAvailable = aiAvailable && canQuery;
   const canWrite = Boolean(selected && hasConnectionPermission(selected, 'DATA_WRITE'));
   const canExecute = Boolean(selected && !unavailableReason && hasAnyConnectionPermission(selected, ['QUERY', 'DATA_WRITE', 'DDL']));
   const canExport = canQuery && Boolean(selected && hasConnectionPermission(selected, 'EXPORT'));
   const [draftSql, setDraftSql] = useState(activeTab.sql);
   const [resultPaneMode, setResultPaneMode] = useState<ResultPaneMode>('normal');
-  const [aiRequest, setAiRequest] = useState<AiAskRequest>();
-  const [aiChatOpen, setAiChatOpen] = useState(false);
-  const [aiChatFailure, setAiChatFailure] = useState<AiExecutionFailure>();
-  const [aiChatOutcome, setAiChatOutcome] = useState<AiExecutionOutcome>();
-  const [aiChatPlan, setAiChatPlan] = useState<AiExecutionPlan>();
-  const [aiDocumentOpen, setAiDocumentOpen] = useState(false);
   const [executionMenuOpen, setExecutionMenuOpen] = useState(false);
-  const [aiDocumentTables, setAiDocumentTables] = useState<string[]>([]);
   const [executionElapsedMs, setExecutionElapsedMs] = useState(0);
   const draftRef = useRef(activeTab.sql);
   const draftCommitTimerRef = useRef<number | null>(null);
@@ -222,115 +195,12 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
   }
   const editorExecuteEvent = useStableEvent(runActive);
 
-  /**
-   * 结果跑通了但看着不对，交给 AI 复盘。
-   *
-   * 只发形状不发数据：行数、耗时、每列有多少空值和多少个不同取值。查错真正需要的信号本来就是
-   * 计数 —— 零行、某列全空、行数爆炸，说的都是关联写错了，不是某一行的值是什么。所以这条路
-   * 在「只发结构」档下就能用，不像结果解读那样要求连接开到样本档。
-   */
-  const askAiToReviewResult = useStableEvent((result: SqlStatementResult) => {
-    const shape = resultShape(result.result);
-    if (!shape) return;
-    setAiChatFailure(undefined);
-    setAiChatPlan(undefined);
-    setAiChatOutcome({ sql: result.sql, shape: resultShapeText(shape) });
-    setAiChatOpen(true);
-  });
-
-  /**
-   * 把失败的这一次交给 AI SQL 助手。
-   *
-   * 走的是 Agent 那条路而不是单次问答：最常见的报错就是「字段/表不存在」，而报错里提到的名字
-   * 本来就是错的 —— 只看这条 SQL 提到的表根本查不出正确名称，得能搜结构、查词典、看历史写法。
-   *
-   * 用的是编辑器里此刻的 SQL 与结果区显示的报错原文 —— 用户看到的那一屏才是要诊断的东西，
-   * 不去 SQL 历史里翻。落进的是当前连接上那段会话，所以「刚才让它生成的这条」有上下文可接。
-   */
-  function askAiToDiagnose() {
-    if (!selected || !activeTab.errorDetail) return;
-    setAiChatOutcome(undefined);
-    setAiChatPlan(undefined);
-    setAiChatFailure({
-      sql: draftRef.current || activeTab.sql,
-      errorMessage: activeTab.errorDetail
-    });
-    setAiChatOpen(true);
-  }
-
-  /**
-   * 把这条执行计划交给 AI 解读。
-   *
-   * 走 Agent 那条路而不是单次问答：只有计划文本的话，模型看不到这张表上真实存在哪些索引，
-   * 只能泛泛地说「加个索引」，甚至建议一个已经有了的。进了 Agent 它才能读字段和索引、
-   * 看这个库里同类查询怎么写。产出的建索引语句同样只写进编辑器，由人执行。
-   *
-   * 一并发过去的是确定性规则已经算出的结论：模型不该重新判断「这是不是全表扫描」，
-   * 它要做的是在这些事实之上解释原因、给出改法。
-   */
-  const askAiToExplain = useStableEvent((result: SqlStatementResult, findings: ExplainFinding[]) => {
-    if (!selected) return;
-    const columns = result.result.columns.map((column) => column.label);
-    setAiChatFailure(undefined);
-    setAiChatOutcome(undefined);
-    setAiChatPlan({
-      sql: result.sql,
-      plan: explainPlanText(columns, result.result.rows),
-      findings: explainFindingsText(findings)
-    });
-    setAiChatOpen(true);
-  });
-
-  /**
-   * 把这批结果交给 AI 解读。
-   *
-   * 这是唯一会把真实数据发出去的入口，所以按钮只在连接开了样本档时出现，
-   * 后端还会再拦一次。发出去的是截好的前几行，不是整个结果集。
-   */
-  const askAiToInterpret = useStableEvent((result: SqlStatementResult) => {
-    if (!selected) return;
-    setAiRequest({
-      action: 'interpret',
-      title: 'AI 解读查询结果',
-      body: {
-        connectionId: selected.id,
-        schemaName: activeSchema,
-        sql: result.sql,
-        preview: resultPreviewText(result.result.columns, result.result.rows),
-        chartCandidates: chartCandidateText(result.result.columns, result.result.rows)
-      }
-    });
-  });
-
   // 结果区「重新执行原 SQL 导出」：重新执行产生这份结果的那条 SQL，而不是编辑器里此刻的内容 ——
   // 脚本里有多条语句、或者跑完之后又改了编辑器时，两者不是一回事。
   const exportFullResult = useStableEvent((result: SqlStatementResult, format: ExportFormat) => {
     commitDraft();
     onExport(format, draftRef.current, result.sql);
   });
-
-  function askAiToDocument() {
-    if (!selected || aiDocumentTables.length === 0) return;
-    setAiDocumentOpen(false);
-    setAiRequest({
-      action: 'document',
-      title: 'AI 生成数据字典',
-      body: { connectionId: selected.id, schemaName: activeSchema, tables: aiDocumentTables }
-    });
-  }
-
-  /**
-   * AI 给的 SQL 只落到编辑器里，执行与否由用户决定。
-   *
-   * 单轮问答（解读结果、数据字典、同步脚本审阅）产出的 SQL 一律追加到当前标签页 ——
-   * 用户正对着这条 SQL 在看。要开新标签页的是 Agent 抽屉那条路，它直接用
-   * {@code onOpenSqlInNewTab}（见下面的 onInsertSql）。
-   */
-  function insertAiSql(sql: string) {
-    updateDraft(`${draftRef.current}${draftRef.current.trim() ? '\n\n' : ''}${sql}`);
-    commitDraft();
-    setAiRequest(undefined);
-  }
 
   // 多条语句时，DML/DDL 合进「执行日志」一个标签；只有查询结果与失败的那条单独成标签。
   const showScriptLog = needsScriptLog(activeTab.results);
@@ -363,14 +233,11 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
           connectionId={selected?.id}
           onPreviewEdits={canWrite ? onPreviewResultEdits : undefined}
           onCommitEdits={canWrite ? onCommitResultEdits : undefined}
-          onAskAiExplain={aiQueryAvailable ? askAiToExplain : undefined}
-          onAskAiInterpret={aiSampleAllowed && canQuery ? askAiToInterpret : undefined}
-          onAskAiReview={aiQueryAvailable ? askAiToReviewResult : undefined}
           onExportFull={canExport ? exportFullResult : undefined}
         />
       )
     };
-  })], [showScriptLog, tabResults, activeTab.scriptNotices, activeResultKey, activeTab.id, activeTab.results, aiQueryAvailable, aiSampleAllowed, askAiToExplain, askAiToInterpret, canExport, canQuery, canWrite, exportFullResult, handleResultPageChange, onCommitResultEdits, onPreviewResultEdits, pagingResultKey, resultPaneMode, selected?.dbType, selected?.id]);
+  })], [showScriptLog, tabResults, activeTab.scriptNotices, activeResultKey, activeTab.id, activeTab.results, canExport, canWrite, exportFullResult, handleResultPageChange, onCommitResultEdits, onPreviewResultEdits, pagingResultKey, resultPaneMode, selected?.dbType, selected?.id]);
   // 用户拖过分隔条就完全听用户的；没拖过时按「有没有结果 + SQL 有多少行」推算，
   // 而不是无论内容如何都给编辑器固定的一半。
   const preferredSplitRatio = resolveEditorSplitRatio({
@@ -396,16 +263,7 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
         icon: <FundProjectionScreenOutlined />,
         label: '查看执行计划',
         disabled: !canQuery || loading || !selected?.capabilities?.explain
-      }]),
-      ...(aiQueryAvailable ? [
-        { type: 'divider' as const },
-        {
-          key: 'ai-document',
-          icon: <BulbOutlined />,
-          label: 'AI 生成数据字典',
-          disabled: schemaTables.length === 0
-        }
-      ] : [])
+      }])
     ],
     onClick: ({ key }) => {
       if (key === 'snippets') {
@@ -422,14 +280,8 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
         onExplain(draftRef.current);
         return;
       }
-      if (key === 'ai-document') {
-        setAiDocumentTables(schemaTables.slice(0, MAX_DOCUMENT_TABLES));
-        setAiDocumentOpen(true);
-        return;
-      }
     }
   };
-
 
   const delimiterMode = activeTab.delimiter?.mode ?? 'AUTO';
   const delimiterOption = DELIMITER_MODE_OPTIONS.find((option) => option.value === delimiterMode);
@@ -583,19 +435,6 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
                 <kbd className="sql-toolbar-keycap">{shortcutKeycap(SHORTCUT_HINTS.formatSql, macPlatform)}</kbd>
               </Button>
             </Tooltip>
-            {aiQueryAvailable && (
-              <Tooltip title="用自然语言描述需求，AI 会查找表、字段、注释和外键，并支持继续对话修正">
-                <Button
-                  className="sql-toolbar-button"
-                  size="small"
-                  icon={<BulbOutlined />}
-                  aria-label="用自然语言生成 SQL"
-                  onClick={() => setAiChatOpen(true)}
-                >
-                  <span className="sql-toolbar-label">AI 生成</span>
-                </Button>
-              </Tooltip>
-            )}
             <Tooltip title="SQL 历史">
               <Button className="sql-toolbar-button" size="small" icon={<HistoryOutlined />} aria-label="查看 SQL 历史" disabled={!canQuery || historyLoading} loading={historyLoading} onClick={onOpenHistory}>
                 <span className="sql-toolbar-label">历史</span>
@@ -762,7 +601,6 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
               detail={activeTab.errorDetail}
               retryDisabled={!canExecute || loading || !draftSql.trim()}
               onRetry={runActive}
-              onDiagnose={aiQueryAvailable ? askAiToDiagnose : undefined}
             />
           )}
           {activeTab.command ? (
@@ -773,7 +611,7 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
             <CollapsedResultHeader result={activeResult} paneMode={resultPaneMode} onPaneModeChange={setResultPaneMode} />
           ) : activeTab.results.length === 1 ? (
             <div className="single-result-panel">
-              <StatementResultPanel result={activeTab.results[0]} selectedConnectionId={selected?.id} dbType={selected?.dbType} active pagingLoading={pagingResultKey === `${activeTab.id}:${statementResultKey(activeTab.results[0])}`} paneMode={resultPaneMode} showIdentity onPaneModeChange={setResultPaneMode} onPageChange={handleResultPageChange} connectionId={selected?.id} onPreviewEdits={canWrite ? onPreviewResultEdits : undefined} onCommitEdits={canWrite ? onCommitResultEdits : undefined} onAskAiExplain={aiQueryAvailable ? askAiToExplain : undefined} onAskAiInterpret={aiSampleAllowed && canQuery ? askAiToInterpret : undefined} onAskAiReview={aiQueryAvailable ? askAiToReviewResult : undefined} onExportFull={canExport ? exportFullResult : undefined} />
+              <StatementResultPanel result={activeTab.results[0]} selectedConnectionId={selected?.id} dbType={selected?.dbType} active pagingLoading={pagingResultKey === `${activeTab.id}:${statementResultKey(activeTab.results[0])}`} paneMode={resultPaneMode} showIdentity onPaneModeChange={setResultPaneMode} onPageChange={handleResultPageChange} connectionId={selected?.id} onPreviewEdits={canWrite ? onPreviewResultEdits : undefined} onCommitEdits={canWrite ? onCommitResultEdits : undefined} onExportFull={canExport ? exportFullResult : undefined} />
             </div>
           ) : showScriptLog || resultItems.length > 1 ? (
             <Tabs className="result-tabs" activeKey={activeResultKey} onChange={onResultTabChange} items={resultItems} />
@@ -782,7 +620,6 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
               detail={activeTab.errorDetail}
               retryDisabled={!canExecute || loading || !draftSql.trim()}
               onRetry={runActive}
-              onDiagnose={aiQueryAvailable ? askAiToDiagnose : undefined}
             />
           ) : commandTab ? (
             <div className="sql-result-empty-state">
@@ -803,54 +640,6 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
         </div>
       </div>
       <WorkspaceStatusBar status={status} trailing={<Text type="secondary">{loading ? `${cancelling ? '正在取消' : '执行中'} · ${formatElapsed(executionElapsedMs)} · ` : ''}{tabs.length} 个标签 · {draftSaveState}</Text>} />
-      <Modal
-        open={aiDocumentOpen}
-        title="AI 生成数据字典"
-        okText="生成"
-        cancelText="取消"
-        okButtonProps={{ disabled: aiDocumentTables.length === 0 }}
-        onOk={askAiToDocument}
-        onCancel={() => setAiDocumentOpen(false)}
-      >
-        <Select
-          mode="multiple"
-          className="full-width"
-          value={aiDocumentTables}
-          maxTagCount={8}
-          placeholder="选择要写进文档的表"
-          options={schemaTables.map((name) => ({ value: name, label: name }))}
-          onChange={(value) => setAiDocumentTables(value.slice(0, MAX_DOCUMENT_TABLES))}
-        />
-        <Text type="secondary">
-          一次最多 {MAX_DOCUMENT_TABLES} 张表。只发送表结构与注释，不发送任何行数据；同一条连接上同时只允许一个文档任务。
-        </Text>
-      </Modal>
-      {aiRequest && (
-        <Suspense fallback={null}>
-          <AiAssistantPanel request={aiRequest} onClose={() => setAiRequest(undefined)} onInsertSql={insertAiSql} />
-        </Suspense>
-      )}
-      {aiChatOpen && selected && (
-        <Suspense fallback={null}>
-          <AiSqlChatPanel
-            open
-            connectionId={selected.id}
-            schemaName={activeSchema}
-            currentSql={draftSql}
-            failure={aiChatFailure}
-            outcome={aiChatOutcome}
-            plan={aiChatPlan}
-            onFailureConsumed={() => { setAiChatFailure(undefined); setAiChatOutcome(undefined); setAiChatPlan(undefined); }}
-            onClose={() => {
-              setAiChatOpen(false);
-              setAiChatFailure(undefined);
-              setAiChatOutcome(undefined);
-              setAiChatPlan(undefined);
-            }}
-            onInsertSql={onOpenSqlInNewTab}
-          />
-        </Suspense>
-      )}
     </div>
   );
 });
@@ -862,12 +651,10 @@ export const SqlWorkspace = memo(function SqlWorkspace({ draftSaveState, aiAvail
  * LIMIT/OFFSET），在状态栏里会被截断，也没法选中复制，而结果区还停在「尚无执行结果」，
  * 看起来像什么都没发生。
  */
-const SqlExecutionErrorPanel = memo(function SqlExecutionErrorPanel({ detail, retryDisabled, onRetry, onDiagnose }: {
+const SqlExecutionErrorPanel = memo(function SqlExecutionErrorPanel({ detail, retryDisabled, onRetry }: {
   detail: string;
   retryDisabled: boolean;
   onRetry: () => void;
-  /** AI 不可用（功能关着或这条连接未授权）时不传，按钮就不出现。 */
-  onDiagnose?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -892,7 +679,6 @@ const SqlExecutionErrorPanel = memo(function SqlExecutionErrorPanel({ detail, re
           >
             {copied ? '已复制' : '复制错误'}
           </Button>
-          {onDiagnose && <Button size="small" icon={<BulbOutlined />} onClick={onDiagnose}>AI 诊断</Button>}
           <Button size="small" type="primary" icon={<PlayCircleOutlined />} disabled={retryDisabled} onClick={onRetry}>重试</Button>
         </Space>
       </div>
@@ -902,11 +688,10 @@ const SqlExecutionErrorPanel = memo(function SqlExecutionErrorPanel({ detail, re
 });
 
 /** 失败发生时上一次的结果仍在屏幕上，用横幅明确「下面是上一次的结果」。 */
-const SqlExecutionErrorBanner = memo(function SqlExecutionErrorBanner({ detail, retryDisabled, onRetry, onDiagnose }: {
+const SqlExecutionErrorBanner = memo(function SqlExecutionErrorBanner({ detail, retryDisabled, onRetry }: {
   detail: string;
   retryDisabled: boolean;
   onRetry: () => void;
-  onDiagnose?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   useEffect(() => setExpanded(false), [detail]);
@@ -921,7 +706,6 @@ const SqlExecutionErrorBanner = memo(function SqlExecutionErrorBanner({ detail, 
           <Button size="small" type="text" onClick={() => setExpanded((current) => !current)}>
             {expanded ? '收起' : '展开'}
           </Button>
-          {onDiagnose && <Button size="small" icon={<BulbOutlined />} onClick={onDiagnose}>AI 诊断</Button>}
           <Button size="small" icon={<PlayCircleOutlined />} disabled={retryDisabled} onClick={onRetry}>重试</Button>
         </Space>
       </div>
@@ -931,7 +715,7 @@ const SqlExecutionErrorBanner = memo(function SqlExecutionErrorBanner({ detail, 
   );
 });
 
-const StatementResultPanel = memo(function StatementResultPanel({ result, selectedConnectionId, dbType, active, pagingLoading, paneMode, showIdentity, onPaneModeChange, onPageChange, connectionId, onPreviewEdits, onCommitEdits, onAskAiExplain, onAskAiInterpret, onAskAiReview, onExportFull }: {
+const StatementResultPanel = memo(function StatementResultPanel({ result, selectedConnectionId, dbType, active, pagingLoading, paneMode, showIdentity, onPaneModeChange, onPageChange, connectionId, onPreviewEdits, onCommitEdits, onExportFull }: {
   result: SqlStatementResult;
   selectedConnectionId?: number;
   dbType?: string;
@@ -944,12 +728,6 @@ const StatementResultPanel = memo(function StatementResultPanel({ result, select
   connectionId?: number;
   onPreviewEdits?: (request: ResultEditCommit) => Promise<string[]>;
   onCommitEdits?: (request: ResultEditCommit) => Promise<void>;
-  /** 把这条执行计划交给 AI 解读；AI 不可用时不传。 */
-  onAskAiExplain?: (result: SqlStatementResult, findings: ExplainFinding[]) => void;
-  /** 把这批结果交给 AI 解读；连接没开样本档时不传。 */
-  onAskAiInterpret?: (result: SqlStatementResult) => void;
-  /** 结果跑通了但看着不对：把形状交给 AI 复盘。零行也要能点，那恰恰是最需要复盘的一种。 */
-  onAskAiReview?: (result: SqlStatementResult) => void;
   /** 重新执行这条结果的 SQL 并由服务端导出；没有导出权限时不传。 */
   onExportFull?: (result: SqlStatementResult, format: ExportFormat) => void;
 }) {
@@ -959,17 +737,6 @@ const StatementResultPanel = memo(function StatementResultPanel({ result, select
     onPageChange(result, navigation);
   }, [onPageChange, result]);
   const handleExportFull = useMemo(() => onExportFull ? (format: ExportFormat) => onExportFull(result, format) : undefined, [onExportFull, result]);
-  /*
-    两个 AI 入口合成一个下拉。原来是灯泡（解读）和问号（复盘）两个图标并排，问号还和右边的
-    说明图标长得一样。两条路发出去的东西不同（解读发前几行数据、复盘只发计数），所以菜单项
-    上把这一点写明，而不是只靠悬停提示。
-  */
-  const aiItems: NonNullable<MenuProps['items']> = [
-    ...(onAskAiInterpret && result.result.resultSet && result.result.rows.length > 0
-      ? [{ key: 'interpret', icon: <BulbOutlined />, label: '解读结果并推荐图表（发送前几行数据）' }] : []),
-    ...(onAskAiReview && result.result.resultSet
-      ? [{ key: 'review', icon: <QuestionCircleOutlined />, label: '结果不对，交给 AI 复盘（只发计数）' }] : [])
-  ];
   return (
     <div className="statement-result-panel">
       <div className="statement-result-meta">
@@ -986,17 +753,6 @@ const StatementResultPanel = memo(function StatementResultPanel({ result, select
               <Button type="text" size="small" icon={<InfoCircleOutlined />} aria-label="查看结果翻页说明" />
             </Tooltip>
           )}
-          {aiItems.length > 0 && (
-            <Dropdown trigger={['click']} menu={{
-              items: aiItems,
-              onClick: ({ key }) => {
-                if (key === 'interpret') onAskAiInterpret?.(result);
-                if (key === 'review') onAskAiReview?.(result);
-              }
-            }}>
-              <Button type="text" size="small" icon={<BulbOutlined />} aria-label="AI 分析查询结果">AI</Button>
-            </Dropdown>
-          )}
           <StatementSqlButton result={result} />
           <ResultPaneModeButtons mode={paneMode} onChange={onPaneModeChange} />
         </div>
@@ -1011,7 +767,6 @@ const StatementResultPanel = memo(function StatementResultPanel({ result, select
               <ExplainInsightsPanel
                 columns={result.result.columns.map((column) => column.label)}
                 rows={result.result.rows}
-                onAskAi={onAskAiExplain ? (findings) => onAskAiExplain(result, findings) : undefined}
               />
             )}
           </div>

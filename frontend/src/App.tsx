@@ -115,8 +115,6 @@ import { PaneResizer } from './components/PaneResizer';
 import { ResourceExplorer } from './components/ResourceExplorer';
 import { TypedConfirmationFields } from './components/TypedConfirmationFields';
 import type { TableLifecycleAction } from './components/TableLifecyclePanel';
-import { isAiAvailableForConnection, isAiSampleAllowedForConnection } from './aiSuggestion';
-import { useAiStatus } from './hooks/useAiStatus';
 import { useLayoutPreferences } from './hooks/useLayoutPreferences';
 import { useStableEvent } from './hooks/useStableEvent';
 import {
@@ -153,7 +151,6 @@ const ConnectionList = lazy(() => import('./components/ConnectionList').then((mo
 const ConnectionArchivePanel = lazy(() => import('./components/ConnectionArchivePanel').then((module) => ({ default: module.ConnectionArchivePanel })));
 const ConnectionPoolPanel = lazy(() => import('./components/ConnectionPoolPanel').then((module) => ({ default: module.ConnectionPoolPanel })));
 const McpSettingsPanel = lazy(() => import('./components/McpSettingsPanel').then((module) => ({ default: module.McpSettingsPanel })));
-const AiSettingsPanel = lazy(() => import('./components/AiSettingsPanel').then((module) => ({ default: module.AiSettingsPanel })));
 const UserManagementPanel = lazy(() => import('./components/UserManagementPanel').then((module) => ({ default: module.UserManagementPanel })));
 const AccessManagementPanel = lazy(() => import('./components/AccessManagementPanel').then((module) => ({ default: module.AccessManagementPanel })));
 const AccessTokenModal = lazy(() => import('./components/AccessTokenModal').then((module) => ({ default: module.AccessTokenModal })));
@@ -288,9 +285,7 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
     archivePanelOpen, setArchivePanelOpen, mobileExplorerOpen, setMobileExplorerOpen, objectSearchOpen, setObjectSearchOpen,
     snippetsOpen, setSnippetsOpen, commandPaletteOpen, openCommandPalette, closeCommandPalette, dismissCommandPalette
   } = useOverlays({
-    resolveSection: (section) => resolveManagementSection(section, Boolean(selected), isCurrentUserAdmin(), isAuthenticationEnabled(), selected?.permissions),
-    // AI 设置就在这个抽屉里改，关掉时重取一次可用性，工作台上的入口才会立刻跟着变。
-    onDrawerClosed: (section) => { if (section === 'ai') reloadAiStatus(); }
+    resolveSection: (section) => resolveManagementSection(section, Boolean(selected), isCurrentUserAdmin(), isAuthenticationEnabled(), selected?.permissions)
   });
   const [backupEditorRequest, setBackupEditorRequest] = useState<BackupEditorRequest>();
   const [compactLayout, setCompactLayout] = useState(false);
@@ -357,7 +352,6 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
   // 正是 CLAUDE.md 里说的该抽成自定义 hook 的形状。
   const productionConfirmation = useProductionConfirmation(useCallback((message: string) => toastApi.error(message), [toastApi]));
   const layoutPreferences = useLayoutPreferences();
-  // 管理员在抽屉里改完 AI 设置后要立刻反映到工作台，所以抽屉一关就重取一次。
   useEffect(() => {
     if (!tableDocumentKey || !activeTable) return;
     const old = resources.snapshots.current.get(tableDocumentKey);
@@ -371,7 +365,6 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
   useWorkspaceRetention({ tabs: sqlTabs, setTabs: setSqlTabs, snapshots: resources.snapshots, documents: resources.documents,
     activeSqlTabId, tableKey: tableDocumentKey, mode, history: tableEdits.history, tableData });
 
-  const { status: aiStatus, reload: reloadAiStatus } = useAiStatus();
   const updateObjectDesignDirty = useCallback((dirty: boolean) => {
     objectDesignDirtyRef.current = dirty;
     setObjectDesignDirty(dirty);
@@ -384,11 +377,6 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
       objectStructureCacheRef.current.peek(objectCacheKey(selected.id, object))
     ));
   }, [metadata, selected, structureCacheRevision]);
-  // 数据字典只写表：视图与存储过程没有「字段说明」可写，列进去只会让选择框更难用。
-  const aiDocumentTableNames = useMemo(
-    () => objects.filter((object) => (object.type || '').toUpperCase().includes('TABLE')).map((object) => object.name),
-    [objects]
-  );
   const namespaceLabel = metadata?.namespaceKind === 'CATALOG' ? '数据库' : 'Schema';
   /**
    * 资源管理器当前的 Schema。ER 图、结构快照、对象导出、数据检索与 Ctrl/Cmd+P 对象搜索都是从资源管理器
@@ -3201,7 +3189,6 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
     setActiveDrawer(null);
     openSqlInNewTab(sql, title, undefined, target?.schemaName);
   });
-  const openAiSqlEvent = useStableEvent((sql: string, title: string) => openSqlInNewTab(sql, title));
   const requestProductionConfirmationEvent = useStableEvent((action: string) => requestProductionConfirmation(action));
   const loadBackupNamespacesEvent = useStableEvent((query: BackupTargetQuery) => loadBackupNamespaces(query));
   const loadBackupTablesEvent = useStableEvent((query: BackupTableTargetQuery) => loadBackupTables(query));
@@ -3336,7 +3323,6 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
           section.key, Boolean(selected), isCurrentUserAdmin(), isAuthenticationEnabled(), selected?.permissions);
         actions.push({
           id: `manage.${section.key}`,
-          // 「打开 AI 助手」而不是「打开AI 助手」：中文与拉丁字母之间要留一个空格。
           title: `打开${/^[A-Za-z]/.test(section.label) ? ' ' : ''}${section.label}`,
           section: `管理 · ${group.label}`,
           keywords: `${section.key} 管理`,
@@ -3793,10 +3779,6 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
               <SqlWorkspace
                 draftSaveState={draftSaveState}
                 key={selected?.id ?? 'unselected'}
-                aiAvailable={isAiAvailableForConnection(aiStatus, selected?.id)}
-                aiSampleAllowed={isAiSampleAllowedForConnection(aiStatus, selected?.id)}
-                schemaTables={aiDocumentTableNames}
-                onOpenSqlInNewTab={openAiSqlEvent}
                 selected={selected}
                 activeSchema={activeSqlSchema}
                 namespaceKind={metadata?.namespaceKind}
@@ -4100,7 +4082,6 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
                   <SchemaDiffPanel
                     connections={connections}
                     defaultConnectionId={selected?.id}
-                    aiStatus={aiStatus}
                     onOpenInSqlTab={openSchemaDiffScript}
                   />
                 </Suspense>
@@ -4202,15 +4183,6 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
                 <header className="management-section-header"><Text strong>MCP Server 设置</Text></header>
                 <Suspense fallback={<PanelLoading text="正在加载 MCP 设置…" />}>
                   <McpSettingsPanel />
-                </Suspense>
-              </div>
-            )}
-
-            {activeDrawer === 'ai' && (
-              <div className="management-section">
-                <header className="management-section-header"><Text strong>AI 助手设置</Text></header>
-                <Suspense fallback={<PanelLoading text="正在加载 AI 设置…" />}>
-                  <AiSettingsPanel />
                 </Suspense>
               </div>
             )}

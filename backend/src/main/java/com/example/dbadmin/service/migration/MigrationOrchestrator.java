@@ -620,7 +620,7 @@ public class MigrationOrchestrator {
                         if (item == null || isAlreadyDone(item)) continue;
                         if (pp.targetSql() == null || pp.targetSql().isBlank()) {
                             items.updateProgress(item.id(), "SKIPPED", 0, 0, 0, 0, 0, null,
-                                    "跨方言对象暂无可执行目标脚本（需人工审阅或 AI 转译后补充）", Instant.now(), Instant.now());
+                                    "未提供目标 DDL，已跳过该对象", Instant.now(), Instant.now());
                             completedItems.incrementAndGet();
                             continue;
                         }

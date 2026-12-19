@@ -112,10 +112,9 @@ public class MigrationAssessor {
             CanonicalSchema schema,
             DbTargetDialect targetDialect,
             String targetSchema,
-            MigrationOptions options,
-            boolean aiTranslationAvailable
+            MigrationOptions options
     ) {
-        return assess(planToken, mode, schema, targetDialect, targetSchema, options, aiTranslationAvailable, null);
+        return assess(planToken, mode, schema, targetDialect, targetSchema, options, null);
     }
 
     public MigrationPlan assess(
@@ -125,7 +124,6 @@ public class MigrationAssessor {
             DbTargetDialect targetDialect,
             String targetSchema,
             MigrationOptions options,
-            boolean aiTranslationAvailable,
             Boolean targetSchemaExists
     ) {
         DbTargetDialect sourceDialect = DbTargetDialect.fromDbType(schema.sourceDbType());
@@ -302,14 +300,14 @@ public class MigrationAssessor {
                 if (isExportOnly) {
                     programPlans.add(new ProgramExecutionPlan(obj, key, obj.name(), "EXPORT_RAW", obj.sourceSql(), obj.dependencies(), List.of()));
                     programAssessments.add(new ProgramObjectAssessment(key, obj.kind(), obj.name(), obj.name(),
-                            "EXPORT_RAW", obj.sourceSql(), obj.sourceSql(), false, obj.dependencies(), List.of()));
+                            "EXPORT_RAW", obj.sourceSql(), obj.sourceSql(), obj.dependencies(), List.of()));
                 } else {
                     var tr = programTranslator.translateDeterministic(sourceDialect, effectiveTarget,
                             schema.sourceSchema(), effectiveTargetSchema, obj, options, sourceToTargetTable);
                     programPlans.add(new ProgramExecutionPlan(obj, key, tr.targetName(), tr.translationMode(),
                             tr.targetSql(), obj.dependencies(), tr.findings()));
                     programAssessments.add(new ProgramObjectAssessment(key, obj.kind(), obj.name(), tr.targetName(),
-                            tr.translationMode(), obj.sourceSql(), tr.targetSql(), false, obj.dependencies(), tr.findings()));
+                            tr.translationMode(), obj.sourceSql(), tr.targetSql(), obj.dependencies(), tr.findings()));
                 }
             }
         }
@@ -370,7 +368,6 @@ public class MigrationAssessor {
                 isExportOnly ? List.of() : List.copyOf(createSchemaSql),
                 !isExportOnly && sourceDialect.sameFamily(effectiveTarget),
                 blockerCount == 0,
-                aiTranslationAvailable,
                 summary,
                 responseTables,
                 List.copyOf(programAssessments),

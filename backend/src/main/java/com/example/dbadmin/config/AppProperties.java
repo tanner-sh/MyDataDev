@@ -32,7 +32,6 @@ public class AppProperties {
     public void setTrustedProxies(List<String> value) { trustedProxies = value == null ? List.of() : List.copyOf(value); }
     private final Cors cors = new Cors();
     private final Mcp mcp = new Mcp();
-    private final AiAgent aiAgent = new AiAgent();
     private final Auth auth = new Auth();
     private final AuditAlert auditAlert = new AuditAlert();
     private final Migration migration = new Migration();
@@ -109,10 +108,6 @@ public class AppProperties {
 
     public Mcp getMcp() {
         return mcp;
-    }
-
-    public AiAgent getAiAgent() {
-        return aiAgent;
     }
 
     public Auth getAuth() {
@@ -584,37 +579,6 @@ public class AppProperties {
         public void setConnectionIds(List<Long> connectionIds) { this.connectionIds = connectionIds == null ? new ArrayList<>() : new ArrayList<>(connectionIds); }
         public boolean isAllowProduction() { return allowProduction; }
         public void setAllowProduction(boolean allowProduction) { this.allowProduction = allowProduction; }
-    }
-
-    /** 自然语言 SQL Agent 的资源上限与短期会话配置。 */
-    public static class AiAgent {
-        private int workerThreads = 4;
-        private int queueCapacity = 20;
-        private int maxConcurrentPerUser = 2;
-        private int conversationTtlMinutes = 60;
-        // 会话真正占的是堆，不是条数：一条会话里存的是工具结果原文（结构 JSON、DDL），
-        // 单条几百 KB 很正常。所以上限按字符数给，而不是按会话数。
-        private int maxConversationChars = 400_000;
-        private long maxCachedChars = 40_000_000L;
-        private int validationTimeoutSeconds = 10;
-        private int streamTimeoutMinutes = 10;
-
-        public int getWorkerThreads() { return workerThreads; }
-        public void setWorkerThreads(int workerThreads) { this.workerThreads = workerThreads; }
-        public int getQueueCapacity() { return queueCapacity; }
-        public void setQueueCapacity(int queueCapacity) { this.queueCapacity = queueCapacity; }
-        public int getMaxConcurrentPerUser() { return maxConcurrentPerUser; }
-        public void setMaxConcurrentPerUser(int maxConcurrentPerUser) { this.maxConcurrentPerUser = maxConcurrentPerUser; }
-        public int getConversationTtlMinutes() { return conversationTtlMinutes; }
-        public void setConversationTtlMinutes(int conversationTtlMinutes) { this.conversationTtlMinutes = conversationTtlMinutes; }
-        public int getMaxConversationChars() { return maxConversationChars; }
-        public void setMaxConversationChars(int maxConversationChars) { this.maxConversationChars = maxConversationChars; }
-        public long getMaxCachedChars() { return maxCachedChars; }
-        public void setMaxCachedChars(long maxCachedChars) { this.maxCachedChars = maxCachedChars; }
-        public int getValidationTimeoutSeconds() { return validationTimeoutSeconds; }
-        public void setValidationTimeoutSeconds(int validationTimeoutSeconds) { this.validationTimeoutSeconds = validationTimeoutSeconds; }
-        public int getStreamTimeoutMinutes() { return streamTimeoutMinutes; }
-        public void setStreamTimeoutMinutes(int streamTimeoutMinutes) { this.streamTimeoutMinutes = streamTimeoutMinutes; }
     }
 
     public static class NativeTools {

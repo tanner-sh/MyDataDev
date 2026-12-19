@@ -7,7 +7,7 @@ import type { DesktopPaths } from './paths.js';
 
 const HEALTH_TIMEOUT_MS = 60_000;
 const SHUTDOWN_REQUEST_TIMEOUT_MS = 5_000;
-// Spring 的 Web 请求最多等待 30 秒，之后后台任务、AI 和元数据队列还需要时间收尾。
+// Spring 的 Web 请求最多等待 30 秒，之后后台任务和元数据队列还需要时间收尾。
 const SHUTDOWN_TIMEOUT_MS = 60_000;
 
 export type BackendStartOptions = {
