@@ -1,7 +1,8 @@
 import { Alert, Button, Checkbox, Collapse, Form, Input, InputNumber, Select, Segmented, Space, Tooltip, Typography } from 'antd';
 import { SaveOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
-import { DB_TYPE_OPTIONS, ENVIRONMENT_OPTIONS, SSH_AUTH_MODE_OPTIONS } from '../constants';
+import { api } from '../api';
+import { PASSWORD_MASK, DB_TYPE_OPTIONS, ENVIRONMENT_OPTIONS, SSH_AUTH_MODE_OPTIONS } from '../constants';
 import type { ConnectionForm, ConnectionSshAuthMode, ConnectionSshForm } from '../types';
 import { normalizeEnvironment } from '../utils';
 
@@ -9,10 +10,60 @@ import { addressProblem, buildConnectionAddress, parseConnectionAddress, support
 
 const { Text } = Typography;
 
-export function ConnectionFormPanel({ form, editing, loading, onChange, onDbTypeChange, onCancel, onTest, onSave, testResult }: {
+function DatabasePasswordInput({ connectionId, value, onChange }: {
+  connectionId?: number;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const [saved, setSaved] = useState<string>();
+  const [error, setError] = useState(false);
+  const showStored = visible && connectionId !== undefined && value === PASSWORD_MASK;
+
+  // 仅在输入框内临时展示，查看密码不会改变表单或把明文带入测试、保存请求。
+  useEffect(() => {
+    if (!showStored) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    api<{ password: string }>(`/connections/${connectionId}/password/reveal`, {
+      method: 'POST', cache: 'no-store', signal
+    }).then(({ password }) => {
+      if (!signal.aborted) setSaved(password);
+    }).catch(() => {
+      if (signal.aborted) return;
+      setVisible(false);
+      setError(true);
+    });
+    return () => controller.abort();
+  }, [showStored, connectionId]);
+
+  return (
+    <Form.Item label="密码" validateStatus={error ? 'error' : undefined}
+      help={error ? '无法查看已保存的密码，请检查权限或重试。' : undefined}>
+      <Input.Password
+        autoComplete="new-password"
+        value={showStored ? saved ?? '' : value}
+        placeholder={showStored ? saved === undefined ? '正在读取密码…' : '未设置密码' : undefined}
+        readOnly={showStored && saved === undefined}
+        visibilityToggle={{ visible, onVisibleChange: (next) => {
+          setError(false);
+          setSaved(undefined);
+          setVisible(next);
+        } }}
+        onChange={(event) => {
+          setError(false);
+          setSaved(undefined);
+          onChange(event.target.value);
+        }}
+      />
+    </Form.Item>
+  );
+}
+
+export function ConnectionFormPanel({ form, connectionId, loading, onChange, onDbTypeChange, onCancel, onTest, onSave, testResult }: {
   testResult?: { ok: boolean; message: string; steps?: Array<{ stage: string; elapsedMs: number }> };
   form: ConnectionForm;
-  editing: boolean;
+  connectionId?: number;
   loading: boolean;
   onChange: (form: ConnectionForm) => void;
   onDbTypeChange: (dbType: string) => void;
@@ -20,6 +71,7 @@ export function ConnectionFormPanel({ form, editing, loading, onChange, onDbType
   onTest: () => void;
   onSave: () => void;
 }) {
+  const editing = connectionId !== undefined;
   const [addressMode, setAddressMode] = useState<'basic' | 'advanced'>(() => parseConnectionAddress(form.dbType, form.jdbcUrl) ? 'basic' : 'advanced');
   const parsedAddress = parseConnectionAddress(form.dbType, form.jdbcUrl);
   const [address, setAddress] = useState<ConnectionAddress | undefined>(parsedAddress);
@@ -73,9 +125,8 @@ export function ConnectionFormPanel({ form, editing, loading, onChange, onDbType
         <Form.Item label="用户名">
           <Input value={form.username} onChange={(event) => onChange({ ...form, username: event.target.value })} />
         </Form.Item>
-        <Form.Item label="密码">
-          <Input.Password value={form.password} onChange={(event) => onChange({ ...form, password: event.target.value })} />
-        </Form.Item>
+        <DatabasePasswordInput key={connectionId} connectionId={connectionId} value={form.password}
+          onChange={(password) => onChange({ ...form, password })} />
         <Form.Item label="环境">
           <Select value={normalizeEnvironment(form.environment)} options={ENVIRONMENT_OPTIONS} onChange={(value) => onChange({ ...form, environment: value })} />
         </Form.Item>
@@ -216,7 +267,7 @@ export function ConnectionFormPanel({ form, editing, loading, onChange, onDbType
             OceanBase 示例：jdbc:oceanbase://localhost:2881/demo；连接类型必须与租户兼容模式一致。
           </Text>
         )}
-        {editing && <Text type="secondary" className="form-hint-text">编辑已有连接时，****** 表示沿用原密码；清空后保存会删除已保存密码。</Text>}
+        {editing && <Text type="secondary" className="form-hint-text">点击眼睛可查看密码。未修改时沿用原密码，清空后保存会删除密码。</Text>}
         {loading && <Alert type="info" showIcon title={form.ssh.enabled ? '正在建立 SSH 隧道并验证数据库登录…' : '正在连接数据库并验证登录…'} />}
         {testResult && <Alert type={testResult.ok ? 'success' : 'error'} showIcon title={testResult.ok ? '连接测试通过' : '连接测试失败'}
           description={<><div style={{ overflowWrap: 'anywhere' }}>{testResult.message}</div>{testResult.steps?.map(step => <div key={step.stage}>{step.stage} · {step.elapsedMs} ms</div>)}</>} />}

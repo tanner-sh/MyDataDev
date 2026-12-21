@@ -331,6 +331,12 @@ public class ConnectionService {
         return encrypted == null || encrypted.isBlank() ? null : crypto.decrypt(encrypted);
     }
 
+    public String revealPassword(long id, String actor) {
+        String password = password(id);
+        audit.onConnection(actor, "CONNECTION_PASSWORD_VIEW", id, "查看数据库密码");
+        return password;
+    }
+
     public String password(long id) {
         DbConnection c = require(id);
         String cached = cachedPasswords.get(id);

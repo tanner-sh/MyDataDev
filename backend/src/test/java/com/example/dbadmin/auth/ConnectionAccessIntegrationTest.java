@@ -53,7 +53,7 @@ class ConnectionAccessIntegrationTest {
                 "dbType", "H2",
                 "jdbcUrl", "jdbc:h2:mem:acl-target-" + suffix + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
                 "username", "sa",
-                "password", "",
+                "password", "test-db-secret",
                 "environment", "dev",
                 "readonly", false
         ));
@@ -64,6 +64,14 @@ class ConnectionAccessIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         long connectionId = mapper.readTree(created.getResponse().getContentAsString()).path("id").asLong();
+
+        assertThat(created.getResponse().getContentAsString()).doesNotContain("test-db-secret");
+        mvc.perform(post("/api/connections/{id}/password/reveal", connectionId)
+                        .session(owner.session()).cookie(owner.csrfCookie())
+                        .header("X-XSRF-TOKEN", owner.csrfToken()))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(jsonPath("$.password").value("test-db-secret"));
 
         Map<String, Object> policy = jdbc.queryForMap(
                 "SELECT access_mode, owner_user_id FROM connection_access_policy WHERE connection_id = ?", connectionId);
@@ -112,6 +120,10 @@ class ConnectionAccessIntegrationTest {
                 .andExpect(status().isOk());
 
         assertThat(connectionIds(reader)).contains(connectionId);
+        mvc.perform(post("/api/connections/{id}/password/reveal", connectionId)
+                        .session(reader.session()).cookie(reader.csrfCookie())
+                        .header("X-XSRF-TOKEN", reader.csrfToken()))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/access/me").param("connectionIds", Long.toString(connectionId)).session(reader.session()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$['" + connectionId + "']").isArray())

@@ -9,7 +9,11 @@ import com.example.dbadmin.dto.ApiDtos.ConnectionResponse;
 import com.example.dbadmin.dto.ApiDtos.MessageResponse;
 import com.example.dbadmin.dto.ApiDtos.TestConnectionRequest;
 import com.example.dbadmin.service.ConnectionService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.web.util.matcher.IpAddressMatcher;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -66,6 +70,16 @@ public class ConnectionController {
         ConnectionResponse created = service.create(request, actor);
         access.initializeNewConnection(created.id());
         return created;
+    }
+
+    @PostMapping("/{id}/password/reveal")
+    public ResponseEntity<Map<String, String>> revealPassword(@PathVariable long id, HttpServletRequest request) {
+        boolean loopback = new IpAddressMatcher("127.0.0.0/8").matches(request)
+                || new IpAddressMatcher("::1").matches(request);
+        access.requirePasswordView(id, loopback);
+        String actor = access.currentIdentity().map(identity -> identity.username()).orElse("local");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(Map.of("password", service.revealPassword(id, actor)));
     }
 
     @PutMapping("/{id}")

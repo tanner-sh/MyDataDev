@@ -113,6 +113,19 @@ public class ConnectionAccessService {
         return identity == null || "ADMIN".equals(identity.role());
     }
 
+    /** 共享连接允许使用数据库，但共享本身不授予读取明文密码的权限。 */
+    public void requirePasswordView(long connectionId, boolean loopback) {
+        WebIdentity identity = currentIdentity().orElse(null);
+        if (!WebIdentityContext.isAccessTokenRequest()) {
+            if (identity == null && loopback) return;
+            if (identity != null && ("ADMIN".equals(identity.role())
+                    || repository.hasExplicitAdminAccess(connectionId, identity.userId()))) return;
+        }
+        audit.onConnection(identity == null ? "anonymous" : identity.username(),
+                "CONNECTION_ACCESS_DENIED", connectionId, "operation=PASSWORD_VIEW");
+        throw new ApiProblemException(HttpStatus.FORBIDDEN, "CONNECTION_ACCESS_DENIED", "当前账号无权查看该连接的密码。");
+    }
+
     public void require(long connectionId, ConnectionPermission permission) {
         requireTokenWhitelist(connectionId, permission.name());
         WebIdentity identity = currentIdentity().orElse(null);
