@@ -35,12 +35,20 @@ public class ConnectionAccessRepository {
     }
 
     public boolean hasAccess(long connectionId, long userId, ConnectionPermission permission) {
+        return hasAccess(connectionId, userId, permission, true);
+    }
+
+    public boolean hasExplicitAdminAccess(long connectionId, long userId) {
+        return hasAccess(connectionId, userId, ConnectionPermission.CONNECTION_ADMIN, false);
+    }
+
+    private boolean hasAccess(long connectionId, long userId, ConnectionPermission permission, boolean allowShared) {
         Integer count = jdbc.queryForObject("""
                 SELECT COUNT(*)
                 FROM db_connection connection
                 LEFT JOIN connection_access_policy policy ON policy.connection_id = connection.id
                 WHERE connection.id = ? AND (
-                    policy.connection_id IS NULL OR policy.access_mode = 'SHARED' OR policy.owner_user_id = ?
+                    (? AND (policy.connection_id IS NULL OR policy.access_mode = 'SHARED')) OR policy.owner_user_id = ?
                     OR EXISTS (
                         SELECT 1 FROM connection_access_grant grant_row
                         WHERE grant_row.connection_id = connection.id
@@ -54,7 +62,7 @@ public class ConnectionAccessRepository {
                           )
                     )
                 )
-                """, Integer.class, connectionId, userId, permission.name(), userId, userId);
+                """, Integer.class, connectionId, allowShared, userId, permission.name(), userId, userId);
         return count != null && count > 0;
     }
 

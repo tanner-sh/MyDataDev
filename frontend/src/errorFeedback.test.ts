@@ -12,6 +12,7 @@ describe('actionable error feedback', () => {
     expect(describeFailure({ message: '响应中断', code: 'OPERATION_RESULT_UNKNOWN' }).advice).toContain('先查看 SQL 历史');
     expect(mayChangeData('/data/commit', 'POST')).toBe(true);
     expect(mayChangeData('/sql/execute', 'POST')).toBe(true);
+    expect(mayChangeData('/connections/1/password/reveal', 'POST')).toBe(false);
     expect(mayChangeData('/connections/1/test', 'POST')).toBe(false);
     expect(mayChangeData('/data/preview', 'POST')).toBe(false);
     expect(mayChangeData('/connections', 'GET')).toBe(false);

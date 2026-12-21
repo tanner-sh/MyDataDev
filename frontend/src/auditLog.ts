@@ -99,6 +99,7 @@ const ACTIONS: Readonly<Record<string, ActionMeta>> = {
   OBJECT_INVOKE: { label: '调用数据库对象', category: 'schema' },
   OBJECT_INVOKE_FAILED: { label: '调用数据库对象失败', category: 'schema' },
   CONNECTION_CREATE: { label: '新建连接', category: 'connection' },
+  CONNECTION_PASSWORD_VIEW: { label: '查看数据库密码', category: 'security', dangerous: true },
   CONNECTION_UPDATE: { label: '修改连接', category: 'connection' },
   CONNECTION_DELETE: { label: '删除连接', category: 'connection', dangerous: true },
   // 导出会把全部选中连接的明文密码与 SSH 密钥打成一个文件，属于高风险操作。

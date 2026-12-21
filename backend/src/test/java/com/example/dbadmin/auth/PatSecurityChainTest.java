@@ -151,7 +151,14 @@ class PatSecurityChainTest {
                 .andExpect(status().isForbidden());
 
         // 7) 管理员的 LISTED PAT 同样受白名单约束，且不能访问 /api/admin/**
+        mvc.perform(post("/api/connections/{id}/password/reveal", connA)
+                        .session(operator.session()).cookie(operator.csrfCookie())
+                        .header("X-XSRF-TOKEN", operator.csrfToken()))
+                .andExpect(status().isForbidden());
         CreatedToken adminToken = createPat(admin, "admin-scoped", "LISTED", List.of(connA));
+        mvc.perform(post("/api/connections/{id}/password/reveal", connA)
+                        .header("Authorization", "Bearer " + adminToken.plaintext()))
+                .andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/users")
                         .header("Authorization", "Bearer " + adminToken.plaintext()))
                 .andExpect(status().isForbidden());

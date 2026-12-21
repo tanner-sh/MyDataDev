@@ -4259,9 +4259,9 @@ export default function App({ workspaceOwner = 'local', workspaceLocked = false 
         {connectionEditor.mode !== 'closed' && (
           <Suspense fallback={<PanelLoading text="正在加载连接表单…" />}>
             <ConnectionFormPanel
-                      testResult={connectionTestResult}
+              testResult={connectionTestResult}
               form={connectionEditor.form}
-              editing={connectionEditor.mode === 'edit'}
+              connectionId={connectionEditor.mode === 'edit' ? connectionEditor.connectionId : undefined}
               loading={connectionActionLoading}
               onChange={(form) => { setConnectionTestResult(undefined); setConnectionEditor((current) => updateConnectionEditorForm(current, form)); }}
               onDbTypeChange={changeDbType}

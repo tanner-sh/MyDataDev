@@ -65,6 +65,22 @@ class ConnectionAccessGuardTest {
     }
 
     @Test
+    void passwordWithoutWebIdentityIsOnlyAvailableOnLoopback() {
+        assertThatCode(() -> service.requirePasswordView(1L, true)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> service.requirePasswordView(1L, false))
+                .isInstanceOf(ApiProblemException.class);
+    }
+
+    @Test
+    void passwordViewRequiresExplicitAdminAccessEvenOnLoopback() {
+        authenticate(8L, "bob", "OPERATOR");
+        assertThatThrownBy(() -> service.requirePasswordView(1L, true))
+                .isInstanceOf(ApiProblemException.class);
+        when(repository.hasExplicitAdminAccess(1L, 8L)).thenReturn(true);
+        assertThatCode(() -> service.requirePasswordView(1L, false)).doesNotThrowAnyException();
+    }
+
+    @Test
     void transactionCannotBeCommittedByAnotherUser() {
         String id = transactions.open(1L, mock(Connection.class), "public", "alice", 7L).id();
         // 拿到事务 id 的第二个用户，即便对这条连接有全部权限也不能碰别人的事务。
